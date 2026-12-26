@@ -8,13 +8,14 @@
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
     <string name="theme_system">跟随系统</string>
-    <string name="server_none">添加服务器</string>
-    <string name="servers_title">服务器</string>
-    <string name="servers_subtitle">选择要访问的 Web 服务地址</string>
-    <string name="server_empty">还没有保存服务器</string>
+    <string name="server_none">添加服务</string>
+    <string name="servers_title">服务</string>
+    <string name="servers_subtitle">选择要访问的 Web 服务地址，长按拖动排序</string>
+    <string name="server_drag_filtered_hint">清除筛选后可拖动排序</string>
+    <string name="server_empty">还没有保存服务</string>
     <string name="server_filter_hint">按名称或地址过滤</string>
-    <string name="server_search_empty">没有匹配的服务器</string>
-    <string name="server_name_hint">例如：家庭服务器</string>
+    <string name="server_search_empty">没有匹配的服务</string>
+    <string name="server_name_hint">例如：家庭服务</string>
     <string name="server_name_label">名称</string>
     <string name="server_url_label">访问地址</string>
     <string name="server_url_helper">填写要访问的 Web 地址，支持 http:// 和 https://</string>
@@ -26,9 +27,9 @@
         <item>桌面宽屏</item>
     </string-array>
     <string name="server_keep_session">会话保持</string>
-    <string name="server_keep_session_helper">切换服务器时保留页面，SSH 等长连接不会断开</string>
+    <string name="server_keep_session_helper">切换服务时保留页面，SSH 等长连接不会断开</string>
     <string name="server_keep_session_timeout">最长保留时间</string>
-    <string name="server_keep_session_timeout_helper">离开该服务器后开始计时，超时自动销毁页面</string>
+    <string name="server_keep_session_timeout_helper">离开该服务后开始计时，超时自动销毁页面</string>
     <string name="server_status_keep_on">开启</string>
     <string name="server_status_keep_off">关闭</string>
     <string name="server_status_idle_label">空闲时间</string>
@@ -64,21 +65,21 @@
         <item>30 分钟</item>
         <item>1 小时</item>
     </string-array>
-    <string name="server_add">添加服务器</string>
-    <string name="server_add_title">添加服务器</string>
+    <string name="server_add">添加服务</string>
+    <string name="server_add_title">添加服务</string>
     <string name="server_add_subtitle">输入要访问的 Web 地址</string>
     <string name="server_edit">编辑</string>
-    <string name="server_edit_title">编辑服务器</string>
-    <string name="server_edit_subtitle">修改服务器名称或访问地址</string>
+    <string name="server_edit_title">编辑服务</string>
+    <string name="server_edit_subtitle">修改服务名称或访问地址</string>
     <string name="server_save">保存</string>
     <string name="server_cancel">取消</string>
     <string name="server_close">关闭</string>
     <string name="server_current">当前</string>
     <string name="server_delete">删除</string>
-    <string name="server_delete_title">删除服务器？</string>
+    <string name="server_delete_title">删除服务？</string>
     <string name="server_delete_message">确定删除“%1$s”吗？保存的地址也会被移除。</string>
     <string name="server_url_required">请输入 Web 地址</string>
-    <string name="server_url_invalid">请输入有效的服务器地址</string>
+    <string name="server_url_invalid">请输入有效的服务地址</string>
     <string name="load_failed">无法加载页面：%1$s</string>
     <string name="choose_file">选择文件</string>
     <string name="download_started">开始下载：%1$s</string>

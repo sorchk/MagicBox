@@ -4,15 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Mini PC body with power button, intake slots and heatsink fins cut out -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M54,40.5L77.3,52L54,63.5L30.7,52Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M32.4,54.1L52,63.8L52,85.2L32.4,75.5Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M56,63.8L75.6,54.1L75.6,75.5L56,85.2Z" />
+        android:fillType="evenOdd"
+        android:pathData="M54,43L77,54.5L77,68.5L54,80L31,68.5L31,54.5ZM54,55m-4.4,0a4.4,2.2 0,1 0,8.8,0a4.4,2.2 0,1 0,-8.8,0M35.14,60.49L49.86,67.85L49.86,69.25L35.14,61.89ZM35.14,63.01L49.86,70.37L49.86,71.77L35.14,64.41ZM35.14,65.53L49.86,72.89L49.86,74.29L35.14,66.93ZM59.98,65.53L61.82,64.61L61.82,73.57L59.98,74.49ZM65.04,63L66.88,62.08L66.88,71.04L65.04,71.96ZM70.1,60.47L71.94,59.55L71.94,68.51L70.1,69.43Z" />
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M77,23L79.5,28.5L85,31L79.5,33.5L77,39L74.5,33.5L69,31L74.5,28.5Z" />

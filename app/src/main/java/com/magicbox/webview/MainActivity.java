@@ -58,11 +58,13 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -1281,15 +1283,20 @@ public class MainActivity extends Activity {
         if (window != null) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
-        ScrollView scroll = dialog.findViewById(R.id.serverListScroll);
-        LinearLayout list = dialog.findViewById(R.id.serverListContainer);
+        RecyclerView list = dialog.findViewById(R.id.serverList);
         TextView empty = dialog.findViewById(R.id.serverEmptyView);
         EditText filterInput = dialog.findViewById(R.id.serverFilterInput);
         Button closeButton = dialog.findViewById(R.id.closeServersButton);
         Button addButton = dialog.findViewById(R.id.addServerButton);
 
+        final ServerListAdapter adapter = new ServerListAdapter(dialog, list, empty);
+        list.setLayoutManager(new LinearLayoutManager(this));
+        list.setAdapter(adapter);
+        final ItemTouchHelper touchHelper = new ItemTouchHelper(adapter.dragCallback);
+        touchHelper.attachToRecyclerView(list);
+        adapter.attachTouchHelper(touchHelper);
         filterInput.setVisibility(profiles.isEmpty() ? View.GONE : View.VISIBLE);
-        refreshServerList(dialog, scroll, list, empty, "");
+        adapter.setQuery("");
         filterInput.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -1301,7 +1308,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                refreshServerList(dialog, scroll, list, empty, s.toString());
+                adapter.setQuery(s.toString());
             }
         });
 
@@ -1309,12 +1316,15 @@ public class MainActivity extends Activity {
         final Runnable statusTicker = new Runnable() {
             @Override
             public void run() {
-                refreshServerStatuses(list);
+                adapter.refreshStatuses();
                 statusHandler.postDelayed(this, SERVER_STATUS_REFRESH_MS);
             }
         };
-        setOnDialogDismissed(
-                dialog, dismissed -> statusHandler.removeCallbacks(statusTicker));
+        setOnDialogDismissed(dialog, dismissed -> {
+            statusHandler.removeCallbacks(statusTicker);
+            touchHelper.attachToRecyclerView(null);
+            adapter.saveOrderIfDirty();
+        });
         statusHandler.postDelayed(statusTicker, SERVER_STATUS_REFRESH_MS);
 
         closeButton.setOnClickListener(view -> dialog.dismiss());
@@ -1325,49 +1335,220 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void refreshServerList(
-            final Dialog dialog,
-            ScrollView scroll,
-            LinearLayout list,
-            TextView empty,
-            String query) {
-        list.removeAllViews();
-        String keyword = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        int visibleCount = 0;
-        for (ServerProfile profile : profiles) {
-            String name = profile.name == null ? "" : profile.name;
-            String url = profile.url == null ? "" : profile.url;
-            if (!keyword.isEmpty()
-                    && !name.toLowerCase(Locale.ROOT).contains(keyword)
-                    && !url.toLowerCase(Locale.ROOT).contains(keyword)) {
-                continue;
-            }
-            list.addView(createServerRow(profile, dialog, list));
-            visibleCount++;
-        }
-        if (visibleCount == 0) {
-            scroll.setVisibility(View.GONE);
-            empty.setText(
-                    profiles.isEmpty() ? R.string.server_empty : R.string.server_search_empty);
-            empty.setVisibility(View.VISIBLE);
-            return;
-        }
-        empty.setVisibility(View.GONE);
-        scroll.setVisibility(View.VISIBLE);
-        ViewGroup.LayoutParams params = scroll.getLayoutParams();
-        params.height = Math.min(dp(380), visibleCount * dp(88) + dp(4));
-        scroll.setLayoutParams(params);
-    }
+    private final class ServerListAdapter
+            extends RecyclerView.Adapter<ServerListAdapter.ServerViewHolder> {
+        private static final int PAYLOAD_STATUS = 0;
 
-    private void refreshServerStatuses(LinearLayout list) {
-        for (int index = 0; index < list.getChildCount(); index += 1) {
-            View row = list.getChildAt(index);
-            Object tag = row.getTag();
-            if (!(tag instanceof ServerProfile)) {
-                continue;
-            }
-            bindServerStatus((ServerProfile) tag, row);
+        private final Dialog listDialog;
+        private final RecyclerView listView;
+        private final TextView emptyView;
+        private final List<ServerProfile> visibleProfiles = new ArrayList<>();
+        private String keyword = "";
+        private ItemTouchHelper touchHelper;
+        private boolean dragging;
+        private boolean orderDirty;
+
+        ServerListAdapter(Dialog listDialog, RecyclerView listView, TextView emptyView) {
+            this.listDialog = listDialog;
+            this.listView = listView;
+            this.emptyView = emptyView;
         }
+
+        void attachTouchHelper(ItemTouchHelper helper) {
+            touchHelper = helper;
+        }
+
+        void saveOrderIfDirty() {
+            if (orderDirty) {
+                orderDirty = false;
+                saveProfiles();
+            }
+        }
+
+        private boolean canDrag() {
+            return ServerOrder.canDrag(keyword, visibleProfiles.size());
+        }
+
+        private boolean moveRow(int from, int to) {
+            if (!canDrag()) {
+                return false;
+            }
+            if (!ServerOrder.move(visibleProfiles, from, to)) {
+                return false;
+            }
+            ServerOrder.move(profiles, from, to);
+            notifyItemMoved(from, to);
+            orderDirty = true;
+            return true;
+        }
+
+        void setQuery(String query) {
+            keyword = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+            visibleProfiles.clear();
+            for (ServerProfile profile : profiles) {
+                String name = profile.name == null ? "" : profile.name;
+                String url = profile.url == null ? "" : profile.url;
+                if (!keyword.isEmpty()
+                        && !name.toLowerCase(Locale.ROOT).contains(keyword)
+                        && !url.toLowerCase(Locale.ROOT).contains(keyword)) {
+                    continue;
+                }
+                visibleProfiles.add(profile);
+            }
+            notifyDataSetChanged();
+            updateEmptyState();
+        }
+
+        void refreshStatuses() {
+            if (dragging) {
+                return;
+            }
+            if (getItemCount() > 0) {
+                notifyItemRangeChanged(0, getItemCount(), PAYLOAD_STATUS);
+            }
+        }
+
+        private void updateEmptyState() {
+            int visibleCount = visibleProfiles.size();
+            if (visibleCount == 0) {
+                listView.setVisibility(View.GONE);
+                emptyView.setText(
+                        profiles.isEmpty() ? R.string.server_empty : R.string.server_search_empty);
+                emptyView.setVisibility(View.VISIBLE);
+                return;
+            }
+            emptyView.setVisibility(View.GONE);
+            listView.setVisibility(View.VISIBLE);
+            ViewGroup.LayoutParams params = listView.getLayoutParams();
+            params.height = Math.min(dp(380), visibleCount * dp(88) + dp(4));
+            listView.setLayoutParams(params);
+        }
+
+        @Override
+        public ServerViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            View row = LayoutInflater.from(MainActivity.this)
+                    .inflate(R.layout.item_server, parent, false);
+            return new ServerViewHolder(row);
+        }
+
+        @Override
+        public void onBindViewHolder(ServerViewHolder holder, int position) {
+            holder.bind(visibleProfiles.get(position));
+        }
+
+        @Override
+        public void onBindViewHolder(
+                ServerViewHolder holder, int position, List<Object> payloads) {
+            if (payloads.contains(PAYLOAD_STATUS)) {
+                bindServerStatus(visibleProfiles.get(position), holder.itemView);
+                return;
+            }
+            super.onBindViewHolder(holder, position, payloads);
+        }
+
+        @Override
+        public int getItemCount() {
+            return visibleProfiles.size();
+        }
+
+        private final class ServerViewHolder extends RecyclerView.ViewHolder {
+            private final TextView nameView;
+            private final TextView urlView;
+            private final TextView currentBadge;
+            private final TextView editButton;
+
+            ServerViewHolder(View row) {
+                super(row);
+                nameView = row.findViewById(R.id.serverRowName);
+                urlView = row.findViewById(R.id.serverRowUrl);
+                currentBadge = row.findViewById(R.id.serverRowCurrent);
+                editButton = row.findViewById(R.id.serverRowEdit);
+            }
+
+            void bind(final ServerProfile profile) {
+                nameView.setText(profile.name);
+                urlView.setText(profile.url);
+                currentBadge.setVisibility(
+                        profile.id.equals(selectedProfileId) ? View.VISIBLE : View.GONE);
+                bindServerStatus(profile, itemView);
+                itemView.setOnClickListener(view -> {
+                    selectServer(profile);
+                    listDialog.dismiss();
+                });
+                itemView.setOnLongClickListener(view -> {
+                    if (canDrag() && touchHelper != null) {
+                        touchHelper.startDrag(this);
+                    } else if (!canDrag() && !keyword.isEmpty() && profiles.size() > 1) {
+                        Toast.makeText(
+                                        MainActivity.this,
+                                        R.string.server_drag_filtered_hint,
+                                        Toast.LENGTH_SHORT)
+                                .show();
+                    }
+                    return true;
+                });
+                editButton.setOnClickListener(view -> {
+                    listDialog.dismiss();
+                    showEditServerDialog(profile);
+                });
+            }
+        }
+
+        final ItemTouchHelper.Callback dragCallback =
+                new ItemTouchHelper.SimpleCallback(
+                        ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+                    @Override
+                    public int getMovementFlags(
+                            RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+                        if (!canDrag()) {
+                            return 0;
+                        }
+                        return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+                    }
+
+                    @Override
+                    public boolean isLongPressDragEnabled() {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onMove(
+                            RecyclerView recyclerView,
+                            RecyclerView.ViewHolder viewHolder,
+                            RecyclerView.ViewHolder target) {
+                        int from = viewHolder.getBindingAdapterPosition();
+                        int to = target.getBindingAdapterPosition();
+                        return from >= 0 && to >= 0 && moveRow(from, to);
+                    }
+
+                    @Override
+                    public void onSwiped(RecyclerView.ViewHolder viewHolder, int direction) {
+                    }
+
+                    @Override
+                    public void onSelectedChanged(
+                            RecyclerView.ViewHolder viewHolder, int actionState) {
+                        super.onSelectedChanged(viewHolder, actionState);
+                        if (actionState == ItemTouchHelper.ACTION_STATE_DRAG
+                                && viewHolder != null) {
+                            dragging = true;
+                            viewHolder.itemView.setElevation(dp(6));
+                            viewHolder.itemView.setAlpha(0.96f);
+                        }
+                    }
+
+                    @Override
+                    public void clearView(
+                            RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+                        super.clearView(recyclerView, viewHolder);
+                        viewHolder.itemView.setElevation(0f);
+                        viewHolder.itemView.setAlpha(1f);
+                        if (dragging) {
+                            dragging = false;
+                            saveOrderIfDirty();
+                        }
+                    }
+                };
     }
 
     private void bindServerStatus(ServerProfile profile, View row) {
@@ -1436,30 +1617,6 @@ public class MainActivity extends Activity {
                     : getString(R.string.duration_hours, hours);
         }
         return getString(R.string.duration_minutes, minutes);
-    }
-
-    private View createServerRow(
-            final ServerProfile profile, final Dialog listDialog, ViewGroup parent) {
-        View row = LayoutInflater.from(this).inflate(R.layout.item_server, parent, false);
-        TextView nameView = row.findViewById(R.id.serverRowName);
-        TextView urlView = row.findViewById(R.id.serverRowUrl);
-        TextView currentBadge = row.findViewById(R.id.serverRowCurrent);
-        TextView editButton = row.findViewById(R.id.serverRowEdit);
-        nameView.setText(profile.name);
-        urlView.setText(profile.url);
-        currentBadge.setVisibility(
-                profile.id.equals(selectedProfileId) ? View.VISIBLE : View.GONE);
-        row.setTag(profile);
-        bindServerStatus(profile, row);
-        row.setOnClickListener(view -> {
-            selectServer(profile);
-            listDialog.dismiss();
-        });
-        editButton.setOnClickListener(view -> {
-            listDialog.dismiss();
-            showEditServerDialog(profile);
-        });
-        return row;
     }
 
     private void showEditServerDialog(final ServerProfile profile) {
