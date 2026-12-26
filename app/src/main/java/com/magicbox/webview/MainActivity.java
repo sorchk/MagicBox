@@ -1168,8 +1168,14 @@ public class MainActivity extends Activity {
                     keyPanelController.onInputConnectionClosed(previous);
                 }
             }
-            KeyPanelInputConnection connection =
-                    new KeyPanelInputConnection(this, target, MainActivity.this);
+            KeyPanelInputConnection connection;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                connection = new KeyPanelInputConnectionApi34(this, target, MainActivity.this);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                connection = new KeyPanelInputConnectionApi33(this, target, MainActivity.this);
+            } else {
+                connection = new KeyPanelInputConnection(this, target, MainActivity.this);
+            }
             keyPanelInputConnection = connection;
             return connection;
         }

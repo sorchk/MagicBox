@@ -199,6 +199,22 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         return sendKeyPair(spec.keyCode, spec.requiresShift, modifiers);
     }
 
+    /**
+     * Sends a native key as the next panel key, consuming the lit modifiers. Used by the
+     * soft-keyboard connection when a one-character delete becomes Backspace or Delete.
+     */
+    boolean sendKeyCode(int keyCode) {
+        if (!attached) {
+            return false;
+        }
+        int modifiers = state.consume();
+        syncOverlayModifiers();
+        if (!host.canShowPanel()) {
+            return false;
+        }
+        return sendKeyPair(keyCode, false, modifiers);
+    }
+
     public static int metaStateForModifiers(int modifiers) {
         int metaState = 0;
         if ((modifiers & KeyPanelState.CTRL) != 0) {
