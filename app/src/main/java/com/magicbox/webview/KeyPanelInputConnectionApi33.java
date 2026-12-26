@@ -36,7 +36,7 @@ class KeyPanelInputConnectionApi33 extends KeyPanelInputConnection {
 
     @Override
     public boolean setComposingRegion(int start, int end, TextAttribute textAttribute) {
-        prepareForEditAction();
+        prepareSetComposingRegion(start, end);
         return super.setComposingRegion(start, end, textAttribute);
     }
 }

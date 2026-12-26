@@ -19,7 +19,7 @@ final class KeyPanelInputConnectionApi34 extends KeyPanelInputConnectionApi33 {
             CharSequence text,
             int newCursorPosition,
             TextAttribute textAttribute) {
-        prepareForEditAction();
+        prepareCommittedTextAction();
         return super.replaceText(start, end, text, newCursorPosition, textAttribute);
     }
 }

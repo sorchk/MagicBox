@@ -278,19 +278,19 @@ public class KeyPanelInputConnection extends InputConnectionWrapper {
 
     @Override
     public boolean commitCompletion(CompletionInfo text) {
-        prepareForEditAction();
+        prepareCommittedTextAction();
         return super.commitCompletion(text);
     }
 
     @Override
     public boolean commitCorrection(CorrectionInfo correctionInfo) {
-        prepareForEditAction();
+        prepareCommittedTextAction();
         return super.commitCorrection(correctionInfo);
     }
 
     @Override
     public boolean setComposingRegion(int start, int end) {
-        prepareForEditAction();
+        prepareSetComposingRegion(start, end);
         return super.setComposingRegion(start, end);
     }
 
@@ -317,6 +317,23 @@ public class KeyPanelInputConnection extends InputConnectionWrapper {
         } else if (controller.hasModifiers()) {
             controller.clearModifiers();
         }
+    }
+
+    /**
+     * Keeps visibleComposition in sync with calls that end the target's composing text.
+     */
+    protected void prepareCommittedTextAction() {
+        prepareForEditAction();
+        visibleComposition = false;
+    }
+
+    /**
+     * A zero-sized composing region clears the target's composing text; a non-empty
+     * region keeps composition visible even though the indices may be in either order.
+     */
+    protected void prepareSetComposingRegion(int start, int end) {
+        prepareForEditAction();
+        visibleComposition = start != end;
     }
 
     @Override

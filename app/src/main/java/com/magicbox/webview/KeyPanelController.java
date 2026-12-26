@@ -46,7 +46,7 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
             return;
         }
         if (!host.canShowPanel()) {
-            clearModifiers();
+            hardInterrupt();
             refreshAvailability();
             return;
         }
@@ -121,10 +121,9 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
             return;
         }
         if (!host.canShowPanel()) {
+            hardInterrupt();
             overlay.close(false);
             overlay.setAvailable(false);
-            state.clear();
-            syncOverlayModifiers();
             lastAvailable = false;
             return;
         }
@@ -166,10 +165,6 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
 
     public boolean hasModifiers() {
         return state.hasAny();
-    }
-
-    public int peekModifiers() {
-        return state.modifiers();
     }
 
     public int consumeModifiers() {
@@ -385,13 +380,7 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
 
     private static KeySpec mapCharacter(char c) {
         KeySpec mapped = mapWithKeyCharacterMap(c);
-        if (mapped != null) {
-            KeySpec fallback = asciiKeySpec(c);
-            boolean shift = mapped.requiresShift
-                    || (fallback != null && fallback.requiresShift);
-            return new KeySpec(mapped.keyCode, shift);
-        }
-        return asciiKeySpec(c);
+        return mapped != null ? mapped : asciiKeySpec(c);
     }
 
     private static KeySpec mapWithKeyCharacterMap(char c) {

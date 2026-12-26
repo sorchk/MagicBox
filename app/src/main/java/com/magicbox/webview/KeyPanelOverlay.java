@@ -421,7 +421,7 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (width <= 0) {
             return;
         }
-        int newWidth = Math.min(panelMaxWidth, Math.max(dp(120), width - dp(16)));
+        int newWidth = Math.min(panelMaxWidth, Math.max(0, width - dp(16)));
         boolean changed = newWidth != panelWidth;
         panelWidth = newWidth;
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();

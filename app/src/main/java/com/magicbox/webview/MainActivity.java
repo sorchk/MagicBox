@@ -787,7 +787,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onJsAlert(
                     WebView view, String url, String message, final JsResult result) {
-                showJsDialog(message, null, false, false, new JsDialogCallback() {
+                showJsDialog(url, message, null, false, false, new JsDialogCallback() {
                     @Override
                     public void onConfirm(String text) {
                         result.confirm();
@@ -804,7 +804,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onJsConfirm(
                     WebView view, String url, String message, final JsResult result) {
-                showJsDialog(message, null, false, true, new JsDialogCallback() {
+                showJsDialog(url, message, null, false, true, new JsDialogCallback() {
                     @Override
                     public void onConfirm(String text) {
                         result.confirm();
@@ -825,7 +825,7 @@ public class MainActivity extends Activity {
                     String message,
                     String defaultValue,
                     final JsPromptResult result) {
-                showJsDialog(message, defaultValue, true, true, new JsDialogCallback() {
+                showJsDialog(url, message, defaultValue, true, true, new JsDialogCallback() {
                     @Override
                     public void onConfirm(String text) {
                         result.confirm(text);
@@ -1941,6 +1941,7 @@ public class MainActivity extends Activity {
     }
 
     private void showJsDialog(
+            String url,
             String message,
             String defaultValue,
             boolean showInput,
@@ -1952,7 +1953,12 @@ public class MainActivity extends Activity {
         final EditText input = dialog.findViewById(R.id.jsDialogInput);
         Button cancelButton = dialog.findViewById(R.id.jsDialogCancel);
         Button okButton = dialog.findViewById(R.id.jsDialogOk);
-        title.setText(R.string.js_dialog_title);
+        String host = jsDialogHost(url);
+        if (host != null) {
+            title.setText(getString(R.string.js_dialog_title_host, host));
+        } else {
+            title.setText(R.string.js_dialog_title);
+        }
         messageView.setText(message != null ? message : "");
         if (showInput) {
             input.setVisibility(View.VISIBLE);
@@ -1988,6 +1994,18 @@ public class MainActivity extends Activity {
             callback.onCancel();
         });
         dialog.show();
+    }
+
+    private static String jsDialogHost(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        try {
+            String host = Uri.parse(url).getHost();
+            return host != null && !host.isEmpty() ? host : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private Dialog createStyledDialog(int layoutRes) {

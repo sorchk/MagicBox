@@ -271,9 +271,9 @@ Command 键码。
   通知栏、音量条等临时覆盖不视为退到后台，不清状态。
 - 应用对话框：`createStyledDialog()` 显示的对话框在 show 时清空/收起并刷新，在
   dismiss 回调中恢复把手并保持收起。所有 UI 对话框继续走该入口。
-- JS 对话框：目前在 `WebChromeClient` 中未覆盖，返回 `false` 走 WebView 默认。
-  设计上覆盖 `onJsAlert`/`onJsConfirm`/`onJsPrompt`，用应用自己的对话框显示，
-  显示前清空/收起，关闭后刷新；确认/取消结果回填给 `JsResult`。
+- JS 对话框：`WebChromeClient` 覆盖 `onJsAlert`/`onJsConfirm`/`onJsPrompt`，用应用自己的
+  对话框显示，显示前清空/收起，关闭后刷新；确认/取消结果回填给 `JsResult`。
+  标题显示来源主机（`网页消息 · host`）；取不到主机时使用通用标题。
 - 文件选择器和权限弹窗：`onShowFileChooser` 发起前、`requestPermissions` 发起前
   清空/收起；`onActivityResult` 回调 `filePathCallback` 后、以及新增的
   `onRequestPermissionsResult` 中刷新。其它系统模态按同一对“发起前 / 返回后”
@@ -282,7 +282,7 @@ Command 键码。
   `unlockApp()` 只恢复把手，不自动展开。锁屏相关的密码/图案/指纹对话框也走
   清空与刷新。
 - 面板仅在存在活动页面、未锁屏、没有活动对话框时可用；不可用时收起、清空状态、
-  隐藏把手。页面切换和对话框打开时先收起再切换；关闭对话框后把手恢复，
+  丢弃暂存组词并隐藏把手。页面切换和对话框打开时先收起再切换；关闭对话框后把手恢复，
   但面板保持收起。
 - 页面开始导航（现有 `onPageStarted` 路径）时清空修饰、丢弃暂存组词，但不强制
   收起面板；
@@ -367,6 +367,8 @@ Command 键码。
   不能映射的动作会放弃这次修饰，但原始输入仍会保留。
 - 面板是应用的浮层，无法覆盖系统对话框、浏览器全屏视频控件或系统输入法窗口。
 - 面板状态不持久化，换肤重建、进程重建后默认收起。
+- 自动化检查只覆盖纯 Java 规则；`InputConnection` 包装层、输入法兼容和
+  Android 生命周期交互依赖真机手工验证。
 - 软键盘显示时，Android 可能先把系统 Back 交给输入法用于隐藏键盘，Activity
   收不到这次 Back；面板不会因此自动收起，用户可再用 ×、右滑或第二次 Back
   收起。不同输入法和系统版本的行为可能不同。
