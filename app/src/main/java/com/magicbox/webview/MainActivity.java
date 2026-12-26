@@ -39,6 +39,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.autofill.AutofillManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
@@ -161,6 +162,9 @@ public class MainActivity extends Activity {
     private FrameLayout webViewContainer;
     private final Map<String, ServerPage> profileWebViews = new LinkedHashMap<>();
     private WebView activeWebView;
+    private KeyPanelOverlay keyPanelOverlay;
+    private KeyPanelController keyPanelController;
+    private boolean keyPanelForeground = true;
     private String autofillGuardScript;
     private String pageZoomAdaptScript;
     private String pageDesktopViewportScript;
@@ -224,6 +228,27 @@ public class MainActivity extends Activity {
         ImageButton refreshButton = findViewById(R.id.refreshButton);
         View settingsButton = findViewById(R.id.settingsButton);
         webViewContainer = findViewById(R.id.webViewContainer);
+        keyPanelOverlay = findViewById(R.id.keyPanelOverlay);
+        if (keyPanelController != null) {
+            keyPanelController.detach();
+            keyPanelController = null;
+        }
+        keyPanelController = new KeyPanelController(new KeyPanelController.Host() {
+            @Override
+            public WebView activeWebView() {
+                return activeWebView;
+            }
+
+            @Override
+            public KeyPanelInputConnection activeInputConnection() {
+                return getKeyPanelInputConnection();
+            }
+
+            @Override
+            public boolean canShowPanel() {
+                return canShowKeyPanel();
+            }
+        }, keyPanelOverlay);
         appliedDarkTheme = isCurrentThemeDark();
         applySystemBarAppearance();
 
@@ -232,6 +257,43 @@ public class MainActivity extends Activity {
         refreshButton.setOnClickListener(view -> refreshActivePage());
         settingsButton.setOnClickListener(view -> showSettingsDialog());
         bindAppLockOverlay();
+    }
+
+    private void refreshKeyPanelAvailability() {
+        if (keyPanelController != null) {
+            keyPanelController.refreshAvailability();
+        }
+    }
+
+    private boolean canShowKeyPanel() {
+        return activeWebView != null
+                && !appLocked
+                && keyPanelForeground
+                && !hasShowingDialog();
+    }
+
+    private boolean hasShowingDialog() {
+        for (Dialog dialog : activeDialogs) {
+            if (dialog.isShowing()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    KeyPanelController getKeyPanelController() {
+        return keyPanelController;
+    }
+
+    boolean isActiveKeyPanelWebView(WebView webView) {
+        return webView != null && webView == activeWebView;
+    }
+
+    KeyPanelInputConnection getKeyPanelInputConnection() {
+        if (activeWebView instanceof AutofillWebView) {
+            return ((AutofillWebView) activeWebView).getKeyPanelInputConnection();
+        }
+        return null;
     }
 
     private void applySavedTheme() {
@@ -364,6 +426,10 @@ public class MainActivity extends Activity {
     }
 
     private void applyThemeInPlace() {
+        if (keyPanelController != null) {
+            keyPanelController.detach();
+            keyPanelController = null;
+        }
         dismissActiveDialogs();
         cancelFingerprintAuth(false);
         for (ServerPage page : profileWebViews.values()) {
@@ -374,6 +440,7 @@ public class MainActivity extends Activity {
         bindShellViews();
         reattachWebViews();
         updateServerSelector();
+        refreshKeyPanelAvailability();
         if (appLocked) {
             startLockFingerprintIfNeeded();
         }
@@ -447,12 +514,16 @@ public class MainActivity extends Activity {
         if (page == null) {
             return;
         }
+        if (page.webView == activeWebView && keyPanelController != null) {
+            keyPanelController.onPageSwitch();
+        }
         detachWebView(page.root);
         detachWebView(page.webView);
         page.webView.stopLoading();
         page.webView.destroy();
         if (activeWebView == page.webView) {
             activeWebView = null;
+            refreshKeyPanelAvailability();
         }
     }
 
@@ -481,6 +552,9 @@ public class MainActivity extends Activity {
     private void showProfile(ServerProfile profile, boolean forceReload, String initialUrl) {
         if (profile == null) {
             return;
+        }
+        if (keyPanelController != null) {
+            keyPanelController.onPageSwitch();
         }
         expireIdleSessions();
         String previousId = selectedProfileId;
@@ -521,6 +595,7 @@ public class MainActivity extends Activity {
         saveProfiles();
         updateServerSelector();
         scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+        refreshKeyPanelAvailability();
     }
 
     private void configureWebView(WebView webView, ServerProfile profile) {
@@ -635,6 +710,9 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                if (view == activeWebView && keyPanelController != null) {
+                    keyPanelController.onActivePageStarted();
+                }
                 if (view instanceof AutofillWebView) {
                     ((AutofillWebView) view).setPasswordFieldFocused(false);
                 }
@@ -1063,6 +1141,7 @@ public class MainActivity extends Activity {
 
     private final class AutofillWebView extends WebView {
         private volatile boolean passwordFieldFocused;
+        private KeyPanelInputConnection keyPanelInputConnection;
 
         AutofillWebView(android.content.Context context) {
             super(context);
@@ -1070,6 +1149,29 @@ public class MainActivity extends Activity {
 
         void setPasswordFieldFocused(boolean focused) {
             passwordFieldFocused = focused;
+        }
+
+        KeyPanelInputConnection getKeyPanelInputConnection() {
+            return keyPanelInputConnection;
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+            InputConnection target = super.onCreateInputConnection(outAttrs);
+            if (target == null) {
+                return null;
+            }
+            KeyPanelInputConnection previous = keyPanelInputConnection;
+            if (previous != null) {
+                previous.discardHeldComposition();
+                if (keyPanelController != null) {
+                    keyPanelController.onInputConnectionClosed(previous);
+                }
+            }
+            KeyPanelInputConnection connection =
+                    new KeyPanelInputConnection(this, target, MainActivity.this);
+            keyPanelInputConnection = connection;
+            return connection;
         }
 
         @Override
@@ -2591,6 +2693,9 @@ public class MainActivity extends Activity {
     }
 
     private void handleBackPressed() {
+        if (keyPanelController != null && keyPanelController.handleBackPressed()) {
+            return;
+        }
         if (appLocked) {
             moveTaskToBack(true);
             return;
@@ -2611,6 +2716,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        keyPanelForeground = true;
         lockIfPausedTooLong();
         if (activeWebView != null) {
             activeWebView.onResume();
@@ -2620,10 +2726,17 @@ public class MainActivity extends Activity {
             startLockFingerprintIfNeeded();
         }
         expireIdleSessions();
+        if (keyPanelController != null) {
+            keyPanelController.onHostResumed();
+        }
     }
 
     @Override
     protected void onPause() {
+        keyPanelForeground = false;
+        if (keyPanelController != null) {
+            keyPanelController.onHostPaused();
+        }
         super.onPause();
         cancelFingerprintAuth(true);
         if (!appLocked && appLockStore != null && appLockStore.hasAnyLockMethod()) {
@@ -2684,6 +2797,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (keyPanelController != null) {
+            keyPanelController.detach();
+            keyPanelController = null;
+        }
         cancelFingerprintAuth(false);
         dismissActiveDialogs();
         if (filePathCallback != null) {
