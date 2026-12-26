@@ -1,6 +1,8 @@
 .gradle/
 build/
 local.properties
+keystore.properties
+keystore/magicbox-release.keystore
 .idea/
 *.iml
 captures/
