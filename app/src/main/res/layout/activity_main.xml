@@ -113,11 +113,23 @@
         android:background="?attr/mbColorBorder" />
 
     <FrameLayout
-        android:id="@+id/webViewContainer"
+        android:id="@+id/webArea"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="?attr/mbColorSurface" />
+        android:layout_weight="1">
+
+        <FrameLayout
+            android:id="@+id/webViewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/mbColorSurface" />
+
+        <com.magicbox.webview.KeyPanelOverlay
+            android:id="@+id/keyPanelOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+    </FrameLayout>
 
     </LinearLayout>
 

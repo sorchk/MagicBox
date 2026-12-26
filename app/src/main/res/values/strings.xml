@@ -143,4 +143,8 @@
     <string name="app_lock_unlock_button">解锁</string>
     <string name="app_lock_unlock_fingerprint">使用指纹解锁</string>
     <string name="app_lock_unlock_fingerprint_busy">正在验证指纹…</string>
+    <string name="key_panel_title">功能键</string>
+    <string name="key_panel_hint">Ctrl / Alt / Shift / Cmd 只对下一个键生效</string>
+    <string name="key_panel_close">关闭功能键面板</string>
+    <string name="key_panel_handle">打开功能键面板</string>
 </resources>
