@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="mbColorSurface" format="color" />
+    <attr name="mbColorSurfaceRaised" format="color" />
+    <attr name="mbColorSurfaceCard" format="color" />
+    <attr name="mbColorSurfaceSelector" format="color" />
+    <attr name="mbColorSurfaceRow" format="color" />
+    <attr name="mbColorInputBackground" format="color" />
+    <attr name="mbColorBorder" format="color" />
+    <attr name="mbColorTextPrimary" format="color" />
+    <attr name="mbColorTextSecondary" format="color" />
+    <attr name="mbColorTextTertiary" format="color" />
+    <attr name="mbColorAccent" format="color" />
+    <attr name="mbColorAccentSurface" format="color" />
+    <attr name="mbColorDanger" format="color" />
+    <attr name="mbColorOnAccent" format="color" />
+    <attr name="mbColorRipple" format="color" />
+    <attr name="mbColorGhostPressed" format="color" />
+</resources>

@@ -1,0 +1,187 @@
+# MagicBox
+
+MagicBox is a generic Android WebView shell that turns any HTTP/HTTPS web app
+or web service into a full-screen, app-like client. The app is a thin client:
+the actual website or service keeps running on its host, while Android provides
+the window, saved addresses and background keepalive.
+
+This project is a standalone extraction of the Android WebView shell originally
+built for Netcatty, with the Netcatty branding and product-specific wording
+removed. It has no Netcatty runtime dependency.
+
+## Features
+
+- Stores multiple named web addresses and loads the selected one in a
+  full-screen WebView. The top bar shows the current name and URL; tap it to
+  switch, add, edit or delete saved addresses. The server list scrolls and can
+  be filtered by server name or URL. Each row in the server list also shows
+  whether session keep is on (with its maximum keep time) and the current idle
+  time; the keep state and its maximum keep time are shown as tags, and a kept
+  server that is hidden shows how long it has been idle.
+- Each saved server has a **会话保持** (session keep) option in the add/edit
+  dialog. When enabled, that server keeps its own WebView alive while you
+  switch to another server, so switching back restores the page without
+  reloading it and keeps SSH, WebSocket and other long-lived connections open.
+  Servers without the option destroy their page when you switch away.
+- Each kept server also has a **最长保留时间** (maximum keep time) option:
+  5 minutes, 15 minutes, 30 minutes, 1 hour, 2, 4 or 8 hours, 1, 3 or 7 days, or
+  never expire. The default is 8 hours. The countdown starts when you switch
+  away from that server. Switching back before the deadline discards the
+  countdown and shows the existing page without reloading; a server whose
+  countdown has expired has its WebView destroyed, and the next time you select
+  it the page loads again from its address. The server currently displayed is
+  never destroyed by the timer, and changing the theme or rotating the screen
+  does not reset countdowns or destroy kept pages.
+- The shell UI (top bar, server list, edit and delete dialogs) is in Chinese and
+  uses a custom rounded style in light and dark variants instead of the platform
+  defaults.
+- Supports switching between light, dark and system-following themes from the
+  top-bar theme button; the shell UI and system bars update together. The
+  system option follows Android's day/night resources, and WebView algorithmic
+  darkening is disabled so a light system does not auto-darken pages. Theme
+  changes re-skin the shell in place without recreating the Activity, so kept
+  sessions survive theme switches.
+- Starts a foreground service with a persistent notification, partial wake lock
+  and Wi-Fi low-latency lock so a screen-off/backgrounded app keeps WebSocket
+  connections alive.
+- Supports WebView file uploads and Android back navigation inside page history.
+- Supports page downloads: HTTP/HTTPS download links (for example a
+  `Content-Disposition: attachment` link) are handed to Android's
+  DownloadManager together with the page's cookies and user agent, so the file
+  is saved to the system Downloads folder and shown in the notification shade;
+  `blob:` and `data:` links are streamed out of the page through a JavaScript
+  bridge and saved the same way.
+- Adds `MagicBoxShell/1.0` to the WebView user agent so a web app can detect the
+  shell if it needs to.
+
+## Requirements
+
+- Android Studio, or JDK 17 + Android SDK Platform 35 + Gradle 8.7+.
+- Android Gradle Plugin `8.6.1` (declared in `build.gradle`).
+- AndroidX WebKit and Credential Manager libraries are declared in
+  `app/build.gradle` for passkey support; everything else is framework-only.
+
+## Build
+
+Open the project directory in Android Studio, or run:
+
+```bash
+gradle assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. For a release
+build, provide your own signing config and run `gradle assembleRelease`.
+
+Debug builds are signed with `keystore/magicbox-debug.keystore` (alias
+`androiddebugkey`, password `android`). Keep this file with the project: using
+the same key lets a new APK replace the installed app. If the key is lost or a
+build uses a different key, Android refuses the update and asks you to
+uninstall the old app first. This key is for debug builds only.
+
+If `gradle` is not installed, install Gradle 8.7+ or create a Gradle wrapper from
+Android Studio. A `local.properties` file with `sdk.dir=/path/to/Android/Sdk`
+is required when building outside Android Studio.
+
+## Run
+
+1. Start the web app or web service you want to open. Any HTTP or HTTPS URL
+   served by a browser works.
+2. Install the APK on a phone.
+3. Tap the top-bar server selector, choose **添加服务器**, enter a name and the
+   address (for example `http://192.168.1.10:8080`), then save to connect. Add
+   more addresses later and switch between them from the same selector.
+4. Sign in to the web app if it requires authentication, and press Home to test
+   background keepalive.
+
+Use an HTTPS reverse proxy (or a VPN) when the service is not on a trusted LAN.
+The manifest permits cleartext traffic because many local web services listen on
+plain HTTP; prefer HTTPS for any public network.
+
+## Passwords, OTP and passkeys
+
+MagicBox does not store passwords or OTP secrets itself. Use the Bitwarden
+Android app for all of them:
+
+- **Passwords**: in Android Settings, set Bitwarden as the system autofill
+  service (in Bitwarden: Settings → Autofill → Autofill services). In
+  Bitwarden's Autofill settings, choose **Popup** unless your keyboard supports
+  **Inline**. Unlock the vault, and make sure the login item has a URI that
+  matches the website (Bitwarden shows its popup only for a matching login).
+  MagicBox marks its WebView as important for autofill so Android can offer the
+  saved login over the password field. For a single-label hostname such as
+  `http://xdev:8787`, Bitwarden's default **Base domain** match does not work;
+  edit the login item and change its URI match detection to **Host**. Android's
+  autofill API does not expose the port or path, so services sharing one host
+  (for example `xdev:8787` and `xdev:3080`) match the same login items.
+- **OTP/TOTP**: keep TOTP secrets in Bitwarden and use its built-in code
+  generator. On Android, Bitwarden does not automatically fill TOTP codes into
+  WebView fields yet, so copy the current code from Bitwarden and paste it into
+  the website manually. Generating TOTP codes requires Bitwarden Premium or a
+  paid organization.
+- **Passkeys**: MagicBox enables WebView WebAuthn so a website's passkey prompt
+  is handed to Android Credential Manager. Set up Bitwarden first:
+  1. Open Bitwarden → Settings → Autofill → **Passkey management** and follow
+     the Android prompt to make Bitwarden a passkey provider. Android Credential
+     Manager only queries providers enabled in system settings; without this
+     step Bitwarden is never offered and the website receives
+     `NotAllowedError`.
+  2. Keep the Bitwarden vault unlocked and make sure a passkey for the website
+     is stored in the vault (create one from the site's account settings if
+     needed).
+  3. In MagicBox, choose the passkey login. The Android sheet should list
+     Bitwarden. After selecting a Bitwarden entry, Bitwarden may show a
+     "browser is not recognized" prompt because MagicBox is not in Bitwarden's
+     built-in allowlist; tap **Trust** to add `com.magicbox.webview`. The
+     trusted entry then appears under Bitwarden → Settings → Autofill →
+     **Privileged apps**.
+
+  The website must support passkeys, and Android Bitwarden currently supports
+  passkeys only as a primary sign-in credential, not as a second factor.
+  Passkeys also need a recent Android System WebView and a device with Android
+  Credential Manager support. MagicBox declares
+  `android.permission.CREDENTIAL_MANAGER_SET_ORIGIN` (a normal install-time
+  permission) because WebView's browser-mode WebAuthn passes the website origin
+  to Credential Manager on Android 14 and newer; without this declaration the
+  passkey request throws a `SecurityException` through WebView's JNI bridge and
+  crashes the app. Credential providers may still restrict which apps are
+  allowed to request passkeys on behalf of other websites, so a provider such
+  as Bitwarden must support passkeys and accept MagicBox as a caller.
+
+WebView cannot install Chrome extensions, so the Bitwarden browser extension is
+not used; the Bitwarden Android app and Android's system services provide the
+autofill and passkey prompts.
+
+## Limits
+
+- The shell is Android-only and loads the existing Web UI; it does not provide a
+  separate mobile-native UI.
+- Background keepalive works while the task remains alive. Swiping the app away,
+  force-stopping it, or an aggressive OEM battery policy can still end a
+  WebSocket. A killed WebView cannot resume in-flight client-side work, and
+  kept sessions are not restored after the app process is killed; the current
+  server reloads and other kept servers reconnect when selected again.
+- Each kept server holds a live WebView in memory. Enable session keep only for
+  servers that need long-lived connections.
+- The keep-time timeout is enforced by a main-thread Handler. If the app process
+  is killed, all kept sessions and their countdowns are lost. While the app stays
+  in the background, the device may delay the Handler (for example during deep
+  sleep); when the app returns to the foreground it immediately checks and
+  destroys any expired pages. A kept server's countdown does not run while its
+  page is the one currently displayed.
+- The top-bar refresh icon reloads the currently displayed page; use it if a
+  page needs a manual reconnect.
+- The foreground service uses Android's `specialUse` type with the required
+  subtype property. If you publish on Google Play, review the FGS policy for that
+  declaration.
+- Password autofill and passkey prompts depend on the phone's Android version,
+  ROM, installed Android System WebView and Bitwarden app; the website must
+  support passkeys for passkey sign-in.
+- Downloads are saved to the system Downloads folder (on Android 10+ through
+  MediaStore, on older versions to the app's own Downloads folder under its
+  external files directory) and the shell does not install APKs itself; open
+  the saved file from the notification or the system Files app to install it.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE). The shell is derived from the Netcatty Android
+WebView shell.

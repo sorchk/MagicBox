@@ -1,0 +1,212 @@
+<resources>
+    <!--
+        Theme.MagicBoxShell is the manifest/splash theme. Its day variant inherits
+        the complete light theme and values-night inherits the complete dark theme,
+        so the launch window follows the system appearance. Activity content always
+        selects an explicit Light/Dark theme at runtime based on the selected mode.
+    -->
+    <style name="Theme.MagicBoxShell" parent="Theme.MagicBoxShell.Light" />
+
+    <style name="Theme.MagicBoxShell.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:isLightTheme">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">#0B0E13</item>
+        <item name="android:colorBackground">#0B0E13</item>
+        <item name="android:colorAccent">#3B82F6</item>
+        <item name="android:colorControlNormal">#94A3B8</item>
+        <item name="android:colorControlActivated">#3B82F6</item>
+        <item name="android:colorControlHighlight">#33FFFFFF</item>
+        <item name="android:colorError">#EF4444</item>
+        <item name="android:textColorPrimary">#F1F5F9</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="android:statusBarColor">#131820</item>
+        <item name="android:navigationBarColor">#0B0E13</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="mbColorSurface">#0B0E13</item>
+        <item name="mbColorSurfaceRaised">#131820</item>
+        <item name="mbColorSurfaceCard">#171D27</item>
+        <item name="mbColorSurfaceSelector">#1E2531</item>
+        <item name="mbColorSurfaceRow">#151B24</item>
+        <item name="mbColorInputBackground">#121722</item>
+        <item name="mbColorBorder">#2A3342</item>
+        <item name="mbColorTextPrimary">#F1F5F9</item>
+        <item name="mbColorTextSecondary">#94A3B8</item>
+        <item name="mbColorTextTertiary">#64748B</item>
+        <item name="mbColorAccent">#3B82F6</item>
+        <item name="mbColorAccentSurface">#263B82F6</item>
+        <item name="mbColorDanger">#EF4444</item>
+        <item name="mbColorOnAccent">#FFFFFF</item>
+        <item name="mbColorRipple">#33FFFFFF</item>
+        <item name="mbColorGhostPressed">#1AFFFFFF</item>
+    </style>
+
+    <style name="Theme.MagicBoxShell.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:isLightTheme">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">#F5F7FB</item>
+        <item name="android:colorBackground">#F5F7FB</item>
+        <item name="android:colorAccent">#2563EB</item>
+        <item name="android:colorControlNormal">#64748B</item>
+        <item name="android:colorControlActivated">#2563EB</item>
+        <item name="android:colorControlHighlight">#1F2563EB</item>
+        <item name="android:colorError">#DC2626</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#475569</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#F5F7FB</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="mbColorSurface">#F5F7FB</item>
+        <item name="mbColorSurfaceRaised">#FFFFFF</item>
+        <item name="mbColorSurfaceCard">#FFFFFF</item>
+        <item name="mbColorSurfaceSelector">#F1F5F9</item>
+        <item name="mbColorSurfaceRow">#F8FAFC</item>
+        <item name="mbColorInputBackground">#F8FAFC</item>
+        <item name="mbColorBorder">#DCE3EE</item>
+        <item name="mbColorTextPrimary">#0F172A</item>
+        <item name="mbColorTextSecondary">#475569</item>
+        <item name="mbColorTextTertiary">#64748B</item>
+        <item name="mbColorAccent">#2563EB</item>
+        <item name="mbColorAccentSurface">#1F2563EB</item>
+        <item name="mbColorDanger">#DC2626</item>
+        <item name="mbColorOnAccent">#FFFFFF</item>
+        <item name="mbColorRipple">#1F000000</item>
+        <item name="mbColorGhostPressed">#14000000</item>
+    </style>
+
+    <style name="MagicBoxDialogTitle">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">?attr/mbColorTextPrimary</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="MagicBoxDialogSubtitle">
+        <item name="android:lineSpacingExtra">2dp</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="MagicBoxFieldLabel">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="MagicBoxHelper">
+        <item name="android:lineSpacingExtra">2dp</item>
+        <item name="android:textColor">?attr/mbColorTextTertiary</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <style name="MagicBoxEmptyState">
+        <item name="android:background">@drawable/bg_empty_state</item>
+        <item name="android:gravity">center</item>
+        <item name="android:padding">20dp</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="MagicBoxInput">
+        <item name="android:background">@drawable/bg_input</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">?attr/mbColorTextPrimary</item>
+        <item name="android:textColorHint">?attr/mbColorTextTertiary</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="MagicBoxRowAction">
+        <item name="android:background">@drawable/bg_button_ghost</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:textColor">?attr/mbColorAccent</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="MagicBoxStatusLabel">
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+        <item name="android:textSize">10sp</item>
+    </style>
+
+    <style name="MagicBoxTag">
+        <item name="android:background">@drawable/bg_tag</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+        <item name="android:textSize">9sp</item>
+    </style>
+
+    <style name="MagicBoxButton" parent="@android:style/Widget.Material.Button">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="MagicBoxButtonPrimary" parent="MagicBoxButton">
+        <item name="android:background">@drawable/bg_button_primary</item>
+        <item name="android:textColor">?attr/mbColorOnAccent</item>
+    </style>
+
+    <style name="MagicBoxButtonSecondary" parent="MagicBoxButton">
+        <item name="android:background">@drawable/bg_button_secondary</item>
+        <item name="android:textColor">?attr/mbColorTextPrimary</item>
+    </style>
+
+    <style name="MagicBoxButtonDanger" parent="MagicBoxButton">
+        <item name="android:background">@drawable/bg_button_danger</item>
+        <item name="android:textColor">?attr/mbColorOnAccent</item>
+    </style>
+
+    <style name="MagicBoxButtonGhost" parent="MagicBoxButton">
+        <item name="android:background">@drawable/bg_button_ghost</item>
+        <item name="android:textColor">?attr/mbColorTextSecondary</item>
+    </style>
+
+    <style name="MagicBoxButtonGhostDanger" parent="MagicBoxButton">
+        <item name="android:background">@drawable/bg_button_ghost</item>
+        <item name="android:textColor">?attr/mbColorDanger</item>
+    </style>
+
+    <style name="MagicBoxThemeOption" parent="@android:style/Widget.Material.CompoundButton.RadioButton">
+        <item name="android:background">@drawable/bg_server_row</item>
+        <item name="android:buttonTint">?attr/mbColorAccent</item>
+        <item name="android:drawablePadding">12dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textColor">?attr/mbColorTextPrimary</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

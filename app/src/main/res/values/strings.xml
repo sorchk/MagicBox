@@ -1,0 +1,145 @@
+<resources>
+    <string name="app_name">MagicBox</string>
+    <string name="server_url_hint">http://192.168.1.10:8080</string>
+    <string name="refresh_button_description">刷新</string>
+    <string name="theme_button_description">切换主题</string>
+    <string name="theme_title">主题</string>
+    <string name="theme_subtitle">选择应用外观</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="server_none">添加服务器</string>
+    <string name="servers_title">服务器</string>
+    <string name="servers_subtitle">选择要访问的 Web 服务地址</string>
+    <string name="server_empty">还没有保存服务器</string>
+    <string name="server_filter_hint">按名称或地址过滤</string>
+    <string name="server_search_empty">没有匹配的服务器</string>
+    <string name="server_name_hint">例如：家庭服务器</string>
+    <string name="server_name_label">名称</string>
+    <string name="server_url_label">访问地址</string>
+    <string name="server_url_helper">填写要访问的 Web 地址，支持 http:// 和 https://</string>
+    <string name="server_page_scroll">网页显示</string>
+    <string name="server_page_scroll_helper">默认保持现有行为；自由缩放会把页面按桌面宽度展开并开启双指缩放，可缩小查看整页；桌面宽屏强制桌面版 UA，固定按 1280 宽的桌面版布局渲染，不缩放，整页由外层容器的常显滚动条滚动。</string>
+    <string-array name="page_scroll_options">
+        <item>默认</item>
+        <item>自由缩放</item>
+        <item>桌面宽屏</item>
+    </string-array>
+    <string name="server_keep_session">会话保持</string>
+    <string name="server_keep_session_helper">切换服务器时保留页面，SSH 等长连接不会断开</string>
+    <string name="server_keep_session_timeout">最长保留时间</string>
+    <string name="server_keep_session_timeout_helper">离开该服务器后开始计时，超时自动销毁页面</string>
+    <string name="server_status_keep_on">开启</string>
+    <string name="server_status_keep_off">关闭</string>
+    <string name="server_status_idle_label">空闲时间</string>
+    <string name="server_status_idle_active">0 分钟</string>
+    <string name="server_status_idle_none">—</string>
+    <string name="duration_minutes">%1$d 分钟</string>
+    <string name="duration_hours">%1$d 小时</string>
+    <string name="duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
+    <string name="duration_days">%1$d 天</string>
+    <string name="duration_days_hours">%1$d 天 %2$d 小时</string>
+    <string name="duration_never">永不过期</string>
+    <string-array name="session_timeout_options">
+        <item>5 分钟</item>
+        <item>15 分钟</item>
+        <item>30 分钟</item>
+        <item>1 小时</item>
+        <item>2 小时</item>
+        <item>4 小时</item>
+        <item>8 小时</item>
+        <item>1 天</item>
+        <item>3 天</item>
+        <item>7 天</item>
+        <item>永不过期</item>
+    </string-array>
+    <string-array name="app_lock_grace_options">
+        <item>立即</item>
+        <item>15 秒</item>
+        <item>30 秒</item>
+        <item>1 分钟</item>
+        <item>2 分钟</item>
+        <item>5 分钟</item>
+        <item>10 分钟</item>
+        <item>30 分钟</item>
+        <item>1 小时</item>
+    </string-array>
+    <string name="server_add">添加服务器</string>
+    <string name="server_add_title">添加服务器</string>
+    <string name="server_add_subtitle">输入要访问的 Web 地址</string>
+    <string name="server_edit">编辑</string>
+    <string name="server_edit_title">编辑服务器</string>
+    <string name="server_edit_subtitle">修改服务器名称或访问地址</string>
+    <string name="server_save">保存</string>
+    <string name="server_cancel">取消</string>
+    <string name="server_close">关闭</string>
+    <string name="server_current">当前</string>
+    <string name="server_delete">删除</string>
+    <string name="server_delete_title">删除服务器？</string>
+    <string name="server_delete_message">确定删除“%1$s”吗？保存的地址也会被移除。</string>
+    <string name="server_url_required">请输入 Web 地址</string>
+    <string name="server_url_invalid">请输入有效的服务器地址</string>
+    <string name="load_failed">无法加载页面：%1$s</string>
+    <string name="choose_file">选择文件</string>
+    <string name="download_started">开始下载：%1$s</string>
+    <string name="download_saved">已保存：%1$s</string>
+    <string name="download_failed">下载失败：%1$s</string>
+    <string name="download_unsupported">此链接无法下载</string>
+    <string name="keepalive_channel">连接状态</string>
+    <string name="keepalive_channel_description">在后台保持网页连接。</string>
+    <string name="keepalive_title">MagicBox 正在保持连接</string>
+    <string name="keepalive_text">正在后台保持网页连接。</string>
+    <string name="settings_button_description">设置</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_subtitle">应用锁与安全选项</string>
+    <string name="app_lock_timeout_note">离开应用超过设定时间后会重新锁定；短暂切换不会立即锁定。</string>
+    <string name="app_lock_background_grace_title">后台锁定宽限</string>
+    <string name="app_lock_background_grace_helper">离开应用超过该时间后重新锁定，默认 1 分钟。</string>
+    <string name="app_lock_password_title">应用密码</string>
+    <string name="app_lock_password_helper">启动应用或应用重新锁定时输入密码</string>
+    <string name="app_lock_pattern_title">图形密码</string>
+    <string name="app_lock_pattern_helper">通过绘制图形解锁</string>
+    <string name="app_lock_fingerprint_title">指纹解锁</string>
+    <string name="app_lock_fingerprint_helper">使用已录入的指纹快速解锁</string>
+    <string name="app_lock_fingerprint_note">指纹解锁需要至少保留应用密码或图形密码作为备用方式。</string>
+    <string name="app_lock_password_set_title">设置应用密码</string>
+    <string name="app_lock_password_set_subtitle">密码至少 4 位，请再次输入以确认</string>
+    <string name="app_lock_password_hint">输入应用密码</string>
+    <string name="app_lock_password_confirm_hint">再次输入应用密码</string>
+    <string name="app_lock_password_too_short">密码至少需要 4 位</string>
+    <string name="app_lock_password_mismatch">两次输入的密码不一致</string>
+    <string name="app_lock_password_saved">应用密码已设置</string>
+    <string name="app_lock_password_disabled">应用密码已关闭</string>
+    <string name="app_lock_password_wrong">密码错误，请重试</string>
+    <string name="app_lock_pattern_set_title">设置图形密码</string>
+    <string name="app_lock_pattern_set_subtitle">至少连接 4 个点，请绘制两次以确认</string>
+    <string name="app_lock_pattern_draw">绘制图形</string>
+    <string name="app_lock_pattern_confirm">再次绘制以确认</string>
+    <string name="app_lock_pattern_too_short">图形至少需要连接 4 个点</string>
+    <string name="app_lock_pattern_mismatch">两次图形不一致，请重新绘制</string>
+    <string name="app_lock_pattern_saved">图形密码已设置</string>
+    <string name="app_lock_pattern_disabled">图形密码已关闭</string>
+    <string name="app_lock_pattern_wrong">图形错误，请重试</string>
+    <string name="app_lock_pattern_content_description">图形密码</string>
+    <string name="app_lock_pattern_unlock_hint">绘制图形密码</string>
+    <string name="app_lock_fingerprint_set_title">开启指纹解锁</string>
+    <string name="app_lock_fingerprint_set_subtitle">请触摸指纹传感器以确认身份</string>
+    <string name="app_lock_fingerprint_scan">请触摸指纹传感器</string>
+    <string name="app_lock_fingerprint_not_recognized">未识别指纹，请重试</string>
+    <string name="app_lock_fingerprint_canceled">指纹验证已取消，请重试</string>
+    <string name="app_lock_fingerprint_unavailable">此设备不支持指纹解锁</string>
+    <string name="app_lock_fingerprint_not_enrolled">请先在系统设置中录入指纹</string>
+    <string name="app_lock_fingerprint_locked">指纹尝试次数过多，请稍后再试或使用备用方式</string>
+    <string name="app_lock_fingerprint_timeout">指纹验证超时，请重试</string>
+    <string name="app_lock_fingerprint_error">指纹验证失败，请重试</string>
+    <string name="app_lock_fingerprint_saved">指纹解锁已开启</string>
+    <string name="app_lock_fingerprint_disabled">指纹解锁已关闭</string>
+    <string name="app_lock_fingerprint_retry">重试</string>
+    <string name="app_lock_fingerprint_backup_required">请先开启应用密码或图形密码，作为指纹解锁的备用方式</string>
+    <string name="app_lock_fingerprint_backup_keep">指纹解锁需要保留应用密码或图形密码作为备用，请先关闭指纹解锁</string>
+    <string name="app_lock_unlock_title">应用已锁定</string>
+    <string name="app_lock_unlock_subtitle">验证身份后继续使用</string>
+    <string name="app_lock_unlock_button">解锁</string>
+    <string name="app_lock_unlock_fingerprint">使用指纹解锁</string>
+    <string name="app_lock_unlock_fingerprint_busy">正在验证指纹…</string>
+</resources>

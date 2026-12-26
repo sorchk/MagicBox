@@ -1,0 +1,2550 @@
+package com.magicbox.webview;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Dialog;
+import android.app.DownloadManager;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.hardware.fingerprint.FingerprintManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Base64;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewStructure;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.autofill.AutofillManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+public class MainActivity extends Activity {
+    private static final String PREFS_NAME = "magicbox_shell";
+    private static final String KEY_SERVER_URL = "server_url";
+    private static final String KEY_SERVER_PROFILES = "server_profiles";
+    private static final String KEY_SELECTED_PROFILE = "selected_server_id";
+    private static final String KEY_THEME_MODE = "theme_mode";
+    private static final String STATE_WEBVIEW_URL = "webview_url";
+    private static final String THEME_SYSTEM = "system";
+    private static final String THEME_LIGHT = "light";
+    private static final String THEME_DARK = "dark";
+    private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+    private static final int NOTIFICATION_PERMISSION_REQUEST_CODE = 1002;
+    private static final long SERVER_STATUS_REFRESH_MS = 5_000L;
+    private static final int FINGERPRINT_OK = 0;
+    private static final int FINGERPRINT_NOT_ENROLLED = 1;
+    private static final int FINGERPRINT_UNAVAILABLE = 2;
+    private static final String AUTOFILL_BRIDGE_NAME = "MagicBoxAutofill";
+    private static final String DOWNLOAD_BRIDGE_NAME = "MagicBoxDownload";
+
+    private interface FingerprintAuthCallback {
+        void onSucceeded();
+
+        void onFailed(boolean fatal, CharSequence message);
+
+        void onCanceled();
+    }
+
+    private static final class ServerProfile {
+        final String id;
+        String name;
+        String url;
+        boolean keepSession;
+        long keepSessionTimeoutMinutes;
+        int pageScrollMode;
+
+        ServerProfile(
+                String id,
+                String name,
+                String url,
+                boolean keepSession,
+                long keepSessionTimeoutMinutes,
+                int pageScrollMode) {
+            this.id = id;
+            this.name = name;
+            this.url = url;
+            this.keepSession = keepSession;
+            this.keepSessionTimeoutMinutes = keepSessionTimeoutMinutes;
+            this.pageScrollMode = pageScrollMode;
+        }
+    }
+
+    private static final class ServerPage {
+        final WebView webView;
+        final View root;
+
+        ServerPage(WebView webView, View root) {
+            this.webView = webView;
+            this.root = root;
+        }
+    }
+
+    private final List<ServerProfile> profiles = new ArrayList<>();
+    private final SessionIdleTracker idleTracker = new SessionIdleTracker();
+    private final Handler idleHandler = new Handler(Looper.getMainLooper());
+    private final Runnable idleTimeoutRunnable = this::expireIdleSessions;
+    private String selectedProfileId = "";
+    private View serverSelector;
+    private TextView serverNameView;
+    private TextView serverUrlView;
+    private FrameLayout webViewContainer;
+    private final Map<String, ServerPage> profileWebViews = new LinkedHashMap<>();
+    private WebView activeWebView;
+    private String autofillGuardScript;
+    private String pageZoomAdaptScript;
+    private String pageDesktopViewportScript;
+    private String pageSizeReportScript;
+    private String downloadHookScript;
+    private final Map<String, PageDownload> pageDownloads = new ConcurrentHashMap<>();
+    private ValueCallback<Uri[]> filePathCallback;
+    private SharedPreferences prefs;
+    private boolean appliedDarkTheme;
+    private AppLockStore appLockStore;
+    private boolean appLocked;
+    private long appPausedAt;
+    private final List<Dialog> activeDialogs = new ArrayList<>();
+    private final Handler fingerprintHandler = new Handler(Looper.getMainLooper());
+    private int fingerprintGeneration;
+    private boolean fingerprintInFlight;
+    private CancellationSignal fingerprintCancellationSignal;
+    private FingerprintAuthCallback fingerprintCallback;
+    private View appLockOverlay;
+    private View passwordUnlockGroup;
+    private View patternUnlockGroup;
+    private View fingerprintUnlockGroup;
+    private EditText lockPasswordInput;
+    private View lockPasswordError;
+    private PatternLockView lockPatternView;
+    private TextView lockPatternHint;
+    private Button unlockFingerprintButton;
+    private TextView lockFingerprintHint;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        applySavedTheme();
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        appLockStore = new AppLockStore(this);
+        bindShellViews();
+        if (appLockStore.hasAnyLockMethod()) {
+            lockApp();
+        }
+        loadServerProfiles();
+        updateServerSelector();
+
+        boolean restoredWebState = restoreWebState(savedInstanceState);
+        if (!restoredWebState) {
+            ServerProfile selected = getSelectedProfile();
+            if (selected != null) {
+                showProfile(selected, true);
+            }
+        }
+
+        KeepAliveService.start(this);
+        requestNotificationPermissionIfNeeded();
+    }
+
+    private void bindShellViews() {
+        serverSelector = findViewById(R.id.serverSelector);
+        serverNameView = findViewById(R.id.serverNameView);
+        serverUrlView = findViewById(R.id.serverUrlView);
+        View themeButton = findViewById(R.id.themeButton);
+        ImageButton refreshButton = findViewById(R.id.refreshButton);
+        View settingsButton = findViewById(R.id.settingsButton);
+        webViewContainer = findViewById(R.id.webViewContainer);
+        appliedDarkTheme = isCurrentThemeDark();
+        applySystemBarAppearance();
+
+        serverSelector.setOnClickListener(view -> showServerListDialog());
+        themeButton.setOnClickListener(view -> showThemeDialog());
+        refreshButton.setOnClickListener(view -> refreshActivePage());
+        settingsButton.setOnClickListener(view -> showSettingsDialog());
+        bindAppLockOverlay();
+    }
+
+    private void applySavedTheme() {
+        int themeRes = isDarkForMode(getThemeMode())
+                ? R.style.Theme_MagicBoxShell_Dark
+                : R.style.Theme_MagicBoxShell_Light;
+        // Rebuild the Activity theme from a brand-new Resources.Theme instead of
+        // calling setTheme() again. The platform caches theme-attribute drawables
+        // (ripples, selectors, shapes) under Resources.Theme.getKey(); calling
+        // setTheme() repeatedly appends to the same theme key, and switching back
+        // to a previously used theme reorders that key in place while keeping the
+        // old hash. The cache then resolves to the other theme's bucket, so views
+        // inflated after dark -> light/system kept the dark drawables (top bar
+        // buttons stayed dark). A fresh theme per apply keeps the key stable.
+        Resources.Theme freshTheme = getResources().newTheme();
+        freshTheme.applyStyle(themeRes, true);
+        getTheme().setTo(freshTheme);
+    }
+
+    private String getThemeMode() {
+        String mode = prefs.getString(KEY_THEME_MODE, THEME_SYSTEM);
+        if (THEME_LIGHT.equals(mode) || THEME_DARK.equals(mode)) {
+            return mode;
+        }
+        return THEME_SYSTEM;
+    }
+
+    private boolean isDarkForMode(String mode) {
+        if (THEME_DARK.equals(mode)) {
+            return true;
+        }
+        if (THEME_LIGHT.equals(mode)) {
+            return false;
+        }
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean isCurrentThemeDark() {
+        TypedValue value = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.windowLightStatusBar, value, true)) {
+            return value.data == 0;
+        }
+        return isDarkForMode(getThemeMode());
+    }
+
+    private void applySystemBarAppearance() {
+        getWindow().setStatusBarColor(
+                resolveThemeColor(android.R.attr.statusBarColor));
+        getWindow().setNavigationBarColor(
+                resolveThemeColor(android.R.attr.navigationBarColor));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            int flags = getWindow().getDecorView().getSystemUiVisibility();
+            int lightFlags =
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                            | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (appliedDarkTheme) {
+                flags &= ~lightFlags;
+            } else {
+                flags |= lightFlags;
+            }
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    private int resolveThemeColor(int attr) {
+        TypedValue value = new TypedValue();
+        if (getTheme().resolveAttribute(attr, value, true)) {
+            return value.data;
+        }
+        return Color.TRANSPARENT;
+    }
+
+    private boolean restoreWebState(Bundle savedInstanceState) {
+        if (savedInstanceState == null) {
+            return false;
+        }
+        ServerProfile selected = getSelectedProfile();
+        if (selected == null) {
+            return false;
+        }
+        ServerPage page = ensureWebView(selected);
+        attachWebView(page.root);
+        page.root.setVisibility(View.VISIBLE);
+        activeWebView = page.webView;
+        selectedProfileId = selected.id;
+        if (page.webView.restoreState(savedInstanceState) != null) {
+            return true;
+        }
+        String restoredUrl = savedInstanceState.getString(STATE_WEBVIEW_URL);
+        if (!TextUtils.isEmpty(restoredUrl)) {
+            page.webView.loadUrl(restoredUrl);
+            return true;
+        }
+        return false;
+    }
+
+    private void showThemeDialog() {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_theme);
+        RadioGroup group = dialog.findViewById(R.id.themeRadioGroup);
+        String mode = getThemeMode();
+        int checkedId = R.id.themeSystemRadio;
+        if (THEME_LIGHT.equals(mode)) {
+            checkedId = R.id.themeLightRadio;
+        } else if (THEME_DARK.equals(mode)) {
+            checkedId = R.id.themeDarkRadio;
+        }
+        group.check(checkedId);
+        group.setOnCheckedChangeListener((groupView, id) -> {
+            String selectedMode = THEME_SYSTEM;
+            if (id == R.id.themeLightRadio) {
+                selectedMode = THEME_LIGHT;
+            } else if (id == R.id.themeDarkRadio) {
+                selectedMode = THEME_DARK;
+            }
+            dialog.dismiss();
+            setThemeMode(selectedMode);
+        });
+        dialog.show();
+    }
+
+    private void setThemeMode(String mode) {
+        if (mode.equals(getThemeMode())) {
+            return;
+        }
+        prefs.edit().putString(KEY_THEME_MODE, mode).apply();
+        if (isDarkForMode(mode) != appliedDarkTheme) {
+            applyThemeInPlace();
+        }
+    }
+
+    private void applyThemeInPlace() {
+        dismissActiveDialogs();
+        cancelFingerprintAuth(false);
+        for (ServerPage page : profileWebViews.values()) {
+            detachWebView(page.root);
+        }
+        applySavedTheme();
+        setContentView(R.layout.activity_main);
+        bindShellViews();
+        reattachWebViews();
+        updateServerSelector();
+        if (appLocked) {
+            startLockFingerprintIfNeeded();
+        }
+    }
+
+    private void detachWebView(View view) {
+        if (view != null && view.getParent() instanceof ViewGroup) {
+            ((ViewGroup) view.getParent()).removeView(view);
+        }
+    }
+
+    private void reattachWebViews() {
+        for (Map.Entry<String, ServerPage> entry : profileWebViews.entrySet()) {
+            ServerPage page = entry.getValue();
+            attachWebView(page.root);
+            page.root.setVisibility(
+                    entry.getKey().equals(selectedProfileId)
+                            ? View.VISIBLE
+                            : View.GONE);
+            page.root.setBackgroundColor(resolveThemeColor(R.attr.mbColorSurface));
+        }
+        ServerPage selectedPage = profileWebViews.get(selectedProfileId);
+        activeWebView = selectedPage == null ? null : selectedPage.webView;
+        if (selectedPage != null) {
+            selectedPage.root.bringToFront();
+        }
+    }
+
+    private ServerPage createPage(ServerProfile profile) {
+        WebView view = new AutofillWebView(this);
+        configureWebView(view, profile);
+        view.setBackgroundColor(resolveThemeColor(R.attr.mbColorSurface));
+        View root = view;
+        if (profile.pageScrollMode == PageScrollMode.MODE_NATIVE) {
+            root = new PageScrollHost(this, view);
+        }
+        return new ServerPage(view, root);
+    }
+
+    private ServerPage ensureWebView(ServerProfile profile) {
+        ServerPage existing = profileWebViews.get(profile.id);
+        if (existing != null) {
+            return existing;
+        }
+        ServerPage created = createPage(profile);
+        profileWebViews.put(profile.id, created);
+        return created;
+    }
+
+    private void attachWebView(View view) {
+        if (view == null || webViewContainer == null) {
+            return;
+        }
+        if (view.getParent() == webViewContainer) {
+            return;
+        }
+        detachWebView(view);
+        webViewContainer.addView(
+                view,
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void releaseWebView(String profileId) {
+        if (TextUtils.isEmpty(profileId)) {
+            return;
+        }
+        idleTracker.remove(profileId);
+        ServerPage page = profileWebViews.remove(profileId);
+        if (page == null) {
+            return;
+        }
+        detachWebView(page.root);
+        detachWebView(page.webView);
+        page.webView.stopLoading();
+        page.webView.destroy();
+        if (activeWebView == page.webView) {
+            activeWebView = null;
+        }
+    }
+
+    private void expireIdleSessions() {
+        long now = SystemClock.elapsedRealtime();
+        List<String> expiredIds = idleTracker.expire(now);
+        for (String profileId : expiredIds) {
+            releaseWebView(profileId);
+        }
+        scheduleNextIdleExpiry(now);
+    }
+
+    private void scheduleNextIdleExpiry(long now) {
+        idleHandler.removeCallbacks(idleTimeoutRunnable);
+        long deadline = idleTracker.nextDeadline(now);
+        if (deadline != Long.MAX_VALUE) {
+            idleHandler.postDelayed(
+                    idleTimeoutRunnable, Math.max(0L, deadline - now));
+        }
+    }
+
+    private void showProfile(ServerProfile profile, boolean forceReload) {
+        showProfile(profile, forceReload, null);
+    }
+
+    private void showProfile(ServerProfile profile, boolean forceReload, String initialUrl) {
+        if (profile == null) {
+            return;
+        }
+        expireIdleSessions();
+        String previousId = selectedProfileId;
+        WebView previousActive = activeWebView;
+        String targetUrl = TextUtils.isEmpty(initialUrl) ? profile.url : initialUrl;
+        ServerPage page = profileWebViews.get(profile.id);
+        if (page == null) {
+            page = createPage(profile);
+            profileWebViews.put(profile.id, page);
+            attachWebView(page.root);
+            page.webView.loadUrl(targetUrl);
+        } else {
+            attachWebView(page.root);
+            if (forceReload) {
+                page.webView.loadUrl(targetUrl);
+            }
+        }
+        if (previousActive != null && previousActive != page.webView) {
+            ServerProfile previous = findProfile(previousId);
+            if (previous == null || !previous.keepSession) {
+                releaseWebView(previousId);
+            } else {
+                ServerPage previousPage = profileWebViews.get(previousId);
+                if (previousPage != null) {
+                    previousPage.root.setVisibility(View.GONE);
+                }
+                idleTracker.hide(
+                        previousId,
+                        SystemClock.elapsedRealtime(),
+                        previous.keepSessionTimeoutMinutes);
+            }
+        }
+        page.root.setVisibility(View.VISIBLE);
+        page.root.bringToFront();
+        activeWebView = page.webView;
+        selectedProfileId = profile.id;
+        idleTracker.show(profile.id);
+        saveProfiles();
+        updateServerSelector();
+        scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+    }
+
+    private void configureWebView(WebView webView, ServerProfile profile) {
+        WebSettings settings = webView.getSettings();
+        // The injected script tells us which kind of field has focus. The
+        // custom WebView only exposes its autofill structure for password
+        // fields, so password managers cannot attach to ordinary inputs.
+        String guardScript = getAutofillGuardScript();
+        webView.setImportantForAutofill(
+                guardScript.isEmpty()
+                        ? View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                        : View.IMPORTANT_FOR_AUTOFILL_YES);
+        if (!guardScript.isEmpty() && webView instanceof AutofillWebView) {
+            webView.addJavascriptInterface(
+                    new AutofillBridge((AutofillWebView) webView), AUTOFILL_BRIDGE_NAME);
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                try {
+                    WebViewCompat.addDocumentStartJavaScript(
+                            webView, guardScript, Collections.singleton("*"));
+                } catch (RuntimeException error) {
+                    // The onPageFinished fallback below still applies the policy.
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            settings.setAlgorithmicDarkeningAllowed(false);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            WebSettingsCompat.setWebAuthenticationSupport(
+                    settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER);
+        }
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        String defaultUserAgent = settings.getUserAgentString();
+        settings.setUserAgentString(defaultUserAgent + " MagicBoxShell/1.0");
+
+        int pageScrollMode = profile.pageScrollMode;
+        if (pageScrollMode == PageScrollMode.MODE_ZOOM
+                || pageScrollMode == PageScrollMode.MODE_NATIVE) {
+            settings.setSupportZoom(true);
+            settings.setBuiltInZoomControls(true);
+            settings.setDisplayZoomControls(false);
+            settings.setLoadWithOverviewMode(false);
+            webView.setHorizontalScrollBarEnabled(true);
+            webView.setVerticalScrollBarEnabled(true);
+            webView.setScrollbarFadingEnabled(false);
+        }
+        if (pageScrollMode == PageScrollMode.MODE_NATIVE) {
+            settings.setUserAgentString(buildDesktopUserAgent(defaultUserAgent));
+            settings.setSupportZoom(false);
+            settings.setBuiltInZoomControls(false);
+            webView.setHorizontalScrollBarEnabled(false);
+            webView.setVerticalScrollBarEnabled(false);
+        }
+
+        List<String> pageScripts = new ArrayList<>();
+        if (pageScrollMode == PageScrollMode.MODE_ZOOM) {
+            pageScripts.add(getPageZoomAdaptScript());
+        } else if (pageScrollMode == PageScrollMode.MODE_NATIVE) {
+            pageScripts.add(getPageDesktopViewportScript());
+            pageScripts.add(getPageSizeReportScript());
+        }
+        final List<String> pageScriptsFinal = new ArrayList<>(pageScripts);
+        boolean pageScriptRegistered = false;
+        if (!pageScriptsFinal.isEmpty()
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                for (String script : pageScriptsFinal) {
+                    if (!script.isEmpty()) {
+                        WebViewCompat.addDocumentStartJavaScript(
+                                webView, script, Collections.singleton("*"));
+                    }
+                }
+                pageScriptRegistered = true;
+            } catch (RuntimeException error) {
+                pageScriptRegistered = false;
+            }
+        }
+        final boolean pageScriptRegisteredFinal = pageScriptRegistered;
+
+        webView.addJavascriptInterface(new DownloadBridge(), DOWNLOAD_BRIDGE_NAME);
+        webView.setDownloadListener(
+                (url, userAgent, contentDisposition, mimeType, contentLength) ->
+                        handleDownload(
+                                webView, url, userAgent, contentDisposition, mimeType));
+        String downloadHook = getDownloadHookScript();
+        if (!downloadHook.isEmpty()
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                        webView, downloadHook, Collections.singleton("*"));
+            } catch (RuntimeException error) {
+                // onPageCommitVisible and onPageFinished inject the hook as a fallback.
+            }
+        }
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return false;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (view instanceof AutofillWebView) {
+                    ((AutofillWebView) view).setPasswordFieldFocused(false);
+                }
+                if (profile.pageScrollMode == PageScrollMode.MODE_NATIVE) {
+                    ServerPage page = profileWebViews.get(profile.id);
+                    if (page != null && page.root instanceof PageScrollHost) {
+                        ((PageScrollHost) page.root).resetForNewPage();
+                    }
+                }
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                super.onPageCommitVisible(view, url);
+                injectAutofillGuard(view);
+                injectDownloadHook(view);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                injectAutofillGuard(view);
+                injectDownloadHook(view);
+                if (!pageScriptRegisteredFinal) {
+                    for (String script : pageScriptsFinal) {
+                        if (!script.isEmpty()) {
+                            view.evaluateJavascript(script, null);
+                        }
+                    }
+                }
+            }
+
+            @Override
+            public void onReceivedError(
+                    WebView view,
+                    WebResourceRequest request,
+                    WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    Toast.makeText(
+                            MainActivity.this,
+                            getString(
+                                    R.string.load_failed,
+                                    String.valueOf(error.getDescription())),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                if (params != null) {
+                    String[] acceptTypes = params.getAcceptTypes();
+                    if (acceptTypes != null
+                            && acceptTypes.length == 1
+                            && !TextUtils.isEmpty(acceptTypes[0])
+                            && acceptTypes[0].contains("/")) {
+                        intent.setType(acceptTypes[0]);
+                    }
+                }
+                try {
+                    startActivityForResult(
+                            Intent.createChooser(intent, getString(R.string.choose_file)),
+                            FILE_CHOOSER_REQUEST_CODE);
+                } catch (RuntimeException error) {
+                    filePathCallback = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
+                return true;
+            }
+        });
+    }
+
+    private String getAutofillGuardScript() {
+        if (autofillGuardScript == null) {
+            try (InputStream input = getAssets().open("web_autofill_guard.js");
+                    ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                }
+                autofillGuardScript = new String(
+                        output.toByteArray(), StandardCharsets.UTF_8);
+            } catch (IOException error) {
+                autofillGuardScript = "";
+            }
+        }
+        return autofillGuardScript;
+    }
+
+    private String readAsset(String name) {
+        try (InputStream input = getAssets().open(name);
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private String getPageZoomAdaptScript() {
+        if (pageZoomAdaptScript == null) {
+            pageZoomAdaptScript = readAsset("page_zoom_adapt.js");
+        }
+        return pageZoomAdaptScript;
+    }
+
+    private String getPageDesktopViewportScript() {
+        if (pageDesktopViewportScript == null) {
+            pageDesktopViewportScript = readAsset("page_desktop_viewport.js");
+        }
+        return pageDesktopViewportScript;
+    }
+
+    private String getPageSizeReportScript() {
+        if (pageSizeReportScript == null) {
+            pageSizeReportScript = readAsset("page_size_report.js");
+        }
+        return pageSizeReportScript;
+    }
+
+    private static String buildDesktopUserAgent(String defaultUserAgent) {
+        String version = "120.0.0.0";
+        if (!TextUtils.isEmpty(defaultUserAgent)) {
+            Matcher matcher = Pattern.compile("Chrome/(\\d+(?:\\.\\d+){0,3})")
+                    .matcher(defaultUserAgent);
+            if (matcher.find()) {
+                version = matcher.group(1);
+            }
+        }
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/" + version + " Safari/537.36";
+    }
+
+    private void injectAutofillGuard(WebView webView) {
+        String script = getAutofillGuardScript();
+        if (!script.isEmpty()) {
+            webView.evaluateJavascript(script, null);
+        }
+    }
+
+    private String getDownloadHookScript() {
+        if (downloadHookScript == null) {
+            downloadHookScript = readAsset("download_hook.js");
+        }
+        return downloadHookScript;
+    }
+
+    private void injectDownloadHook(WebView webView) {
+        String script = getDownloadHookScript();
+        if (!script.isEmpty()) {
+            webView.evaluateJavascript(script, null);
+        }
+    }
+
+    private void handleDownload(
+            WebView webView,
+            String url,
+            String userAgent,
+            String contentDisposition,
+            String mimeType) {
+        if (TextUtils.isEmpty(url)) {
+            return;
+        }
+        if (DownloadPolicy.needsPageFetch(url)) {
+            startPageFetchDownload(webView, url, contentDisposition, mimeType);
+            return;
+        }
+        if (!DownloadPolicy.isHttpUrl(url)) {
+            showToast(getString(R.string.download_unsupported));
+            return;
+        }
+        startSystemDownload(url, userAgent, contentDisposition, mimeType);
+    }
+
+    private void startSystemDownload(
+            String url, String userAgent, String contentDisposition, String mimeType) {
+        String fileName = DownloadPolicy.fileNameFrom(url, contentDisposition, mimeType);
+        try {
+            DownloadManager manager =
+                    (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) {
+                throw new IllegalStateException("download service unavailable");
+            }
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setTitle(fileName);
+            if (!TextUtils.isEmpty(mimeType)) {
+                request.setMimeType(mimeType);
+            }
+            if (!TextUtils.isEmpty(userAgent)) {
+                request.addRequestHeader("User-Agent", userAgent);
+            }
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (!TextUtils.isEmpty(cookie)) {
+                request.addRequestHeader("Cookie", cookie);
+            }
+            request.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                request.setDestinationInExternalPublicDir(
+                        Environment.DIRECTORY_DOWNLOADS, fileName);
+            } else {
+                request.setDestinationInExternalFilesDir(
+                        this, Environment.DIRECTORY_DOWNLOADS, fileName);
+            }
+            manager.enqueue(request);
+            showToast(getString(R.string.download_started, fileName));
+        } catch (RuntimeException error) {
+            Log.w("MagicBoxDownload", "Download request failed", error);
+            showToast(getString(
+                    R.string.download_failed, String.valueOf(error.getMessage())));
+        }
+    }
+
+    private void startPageFetchDownload(
+            WebView webView, String url, String contentDisposition, String mimeType) {
+        String template = readAsset("page_download.js");
+        if (template.isEmpty()) {
+            showToast(getString(R.string.download_failed, "page_download.js"));
+            return;
+        }
+        String script = template
+                .replace("__MAGICBOX_ID__", JSONObject.quote(UUID.randomUUID().toString()))
+                .replace("__MAGICBOX_URL__", JSONObject.quote(url))
+                .replace("__MAGICBOX_NAME__", JSONObject.quote(
+                        DownloadPolicy.fileNameFrom(null, contentDisposition, mimeType)))
+                .replace("__MAGICBOX_MIME__", JSONObject.quote(
+                        TextUtils.isEmpty(mimeType) ? "" : mimeType));
+        webView.evaluateJavascript(script, null);
+    }
+
+    private void openPageDownload(String id, String fileName, String mimeType)
+            throws IOException {
+        String name = TextUtils.isEmpty(fileName)
+                ? DownloadPolicy.fileNameFrom(null, null, mimeType)
+                : DownloadPolicy.withExtension(
+                        DownloadPolicy.sanitizeFileName(fileName),
+                        DownloadPolicy.extensionForMime(mimeType));
+        String mime = TextUtils.isEmpty(mimeType) ? "application/octet-stream" : mimeType;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri uri = getContentResolver()
+                    .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) {
+                throw new IOException("media store unavailable");
+            }
+            OutputStream stream = getContentResolver().openOutputStream(uri);
+            if (stream == null) {
+                getContentResolver().delete(uri, null, null);
+                throw new IOException("cannot open " + name);
+            }
+            pageDownloads.put(id, new PageDownload(name, stream, uri, null));
+            return;
+        }
+        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) {
+            dir = new File(getFilesDir(), "downloads");
+        }
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("cannot create " + dir);
+        }
+        File file = uniqueDownloadFile(dir, name);
+        pageDownloads.put(id, new PageDownload(
+                file.getName(), new FileOutputStream(file), null, file));
+    }
+
+    private void closePageDownload(String id, boolean deletePartial) {
+        PageDownload download = pageDownloads.remove(id);
+        if (download == null) {
+            return;
+        }
+        synchronized (download) {
+            download.failed = true;
+            try {
+                download.stream.close();
+            } catch (IOException error) {
+                // Already failing; nothing useful left to do.
+            }
+        }
+        if (!deletePartial) {
+            return;
+        }
+        if (download.mediaUri != null) {
+            getContentResolver().delete(download.mediaUri, null, null);
+        } else if (download.file != null) {
+            //noinspection ResultOfMethodCallIgnored
+            download.file.delete();
+        }
+    }
+
+    private static File uniqueDownloadFile(File dir, String name) {
+        File candidate = new File(dir, name);
+        if (!candidate.exists()) {
+            return candidate;
+        }
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        for (int index = 1; index < 1000; index += 1) {
+            candidate = new File(dir, stem + "(" + index + ")" + extension);
+            if (!candidate.exists()) {
+                return candidate;
+            }
+        }
+        return new File(dir, stem + "-" + System.currentTimeMillis() + extension);
+    }
+
+    private void showToast(String message) {
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show());
+    }
+
+    private static final class PageDownload {
+        final String fileName;
+        final OutputStream stream;
+        final Uri mediaUri;
+        final File file;
+        boolean finished;
+        boolean failed;
+
+        PageDownload(String fileName, OutputStream stream, Uri mediaUri, File file) {
+            this.fileName = fileName;
+            this.stream = stream;
+            this.mediaUri = mediaUri;
+            this.file = file;
+        }
+    }
+
+    private final class DownloadBridge {
+        @JavascriptInterface
+        public void begin(String id, String fileName, String mimeType, long size) {
+            if (TextUtils.isEmpty(id)) {
+                return;
+            }
+            try {
+                openPageDownload(id, fileName, mimeType);
+            } catch (IOException | RuntimeException error) {
+                Log.w("MagicBoxDownload", "Page download failed to start", error);
+                closePageDownload(id, true);
+                showToast(getString(
+                        R.string.download_failed, String.valueOf(error.getMessage())));
+            }
+        }
+
+        @JavascriptInterface
+        public void chunk(String id, String base64) {
+            PageDownload download = pageDownloads.get(id);
+            if (download == null) {
+                return;
+            }
+            try {
+                byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                synchronized (download) {
+                    if (download.finished || download.failed) {
+                        return;
+                    }
+                    download.stream.write(data);
+                }
+            } catch (IOException | IllegalArgumentException error) {
+                Log.w("MagicBoxDownload", "Page download write failed", error);
+                closePageDownload(id, true);
+                showToast(getString(
+                        R.string.download_failed, String.valueOf(error.getMessage())));
+            }
+        }
+
+        @JavascriptInterface
+        public void end(String id) {
+            PageDownload download = pageDownloads.get(id);
+            if (download == null) {
+                return;
+            }
+            try {
+                synchronized (download) {
+                    if (download.finished || download.failed) {
+                        return;
+                    }
+                    download.stream.flush();
+                    download.stream.close();
+                    download.finished = true;
+                }
+                if (download.mediaUri != null) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(download.mediaUri, values, null, null);
+                }
+                pageDownloads.remove(id, download);
+                showToast(getString(R.string.download_saved, download.fileName));
+            } catch (IOException | RuntimeException error) {
+                Log.w("MagicBoxDownload", "Page download failed to finish", error);
+                closePageDownload(id, true);
+                showToast(getString(
+                        R.string.download_failed, String.valueOf(error.getMessage())));
+            }
+        }
+
+        @JavascriptInterface
+        public void fail(String id, String message) {
+            closePageDownload(id, true);
+            showToast(getString(
+                    R.string.download_failed,
+                    TextUtils.isEmpty(message) ? "?" : message));
+        }
+    }
+
+    private final class AutofillWebView extends WebView {
+        private volatile boolean passwordFieldFocused;
+
+        AutofillWebView(android.content.Context context) {
+            super(context);
+        }
+
+        void setPasswordFieldFocused(boolean focused) {
+            passwordFieldFocused = focused;
+        }
+
+        @Override
+        public void onProvideAutofillStructure(ViewStructure structure, int flags) {
+            if (!passwordFieldFocused) {
+                return;
+            }
+            super.onProvideAutofillStructure(structure, flags);
+        }
+
+        @Override
+        public void onProvideAutofillVirtualStructure(ViewStructure structure, int flags) {
+            if (!passwordFieldFocused) {
+                return;
+            }
+            super.onProvideAutofillVirtualStructure(structure, flags);
+        }
+    }
+
+    private final class AutofillBridge {
+        private final AutofillWebView target;
+
+        AutofillBridge(AutofillWebView target) {
+            this.target = target;
+        }
+
+        @JavascriptInterface
+        public void setPasswordField(boolean isPassword) {
+            target.setPasswordFieldFocused(isPassword);
+            target.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                target.setImportantForAutofill(isPassword
+                        ? View.IMPORTANT_FOR_AUTOFILL_YES
+                        : View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+                if (!isPassword || !target.isAttachedToWindow()) {
+                    return;
+                }
+                try {
+                    AutofillManager manager =
+                            getSystemService(AutofillManager.class);
+                    if (manager != null) {
+                        manager.requestAutofill(target);
+                    }
+                } catch (RuntimeException error) {
+                    Log.w("MagicBoxAutofill", "requestAutofill failed", error);
+                }
+            });
+        }
+    }
+
+    private void refreshActivePage() {
+        ServerProfile selected = getSelectedProfile();
+        if (selected == null) {
+            showServerListDialog();
+            return;
+        }
+        if (activeWebView != null) {
+            activeWebView.reload();
+            return;
+        }
+        showProfile(selected, true);
+    }
+
+    private void loadServerProfiles() {
+        profiles.clear();
+        String rawProfiles = prefs.getString(KEY_SERVER_PROFILES, "");
+        if (!TextUtils.isEmpty(rawProfiles)) {
+            try {
+                JSONArray array = new JSONArray(rawProfiles);
+                for (int index = 0; index < array.length(); index += 1) {
+                    JSONObject item = array.optJSONObject(index);
+                    if (item == null) {
+                        continue;
+                    }
+                    String url = normalizeUrl(item.optString("url", ""));
+                    if (url == null) {
+                        continue;
+                    }
+                    String id = item.optString("id", "");
+                    if (TextUtils.isEmpty(id)) {
+                        id = createId();
+                    }
+                    String name = item.optString("name", "");
+                    if (TextUtils.isEmpty(name)) {
+                        name = displayNameForUrl(url);
+                    }
+                    long timeoutMinutes = SessionTimeoutPolicy.normalize(
+                            item.optLong(
+                                    "keepSessionTimeoutMinutes",
+                                    SessionTimeoutPolicy.DEFAULT_MINUTES));
+                    profiles.add(new ServerProfile(
+                            id,
+                            name,
+                            url,
+                            item.optBoolean("keepSession", false),
+                            timeoutMinutes,
+                            PageScrollMode.normalize(item.optString("pageScrollMode", ""))));
+                }
+            } catch (JSONException ignored) {
+                // Ignore a corrupt profile list and fall back to migration below.
+            }
+        }
+
+        String legacyUrl = normalizeUrl(prefs.getString(KEY_SERVER_URL, ""));
+        if (profiles.isEmpty() && legacyUrl != null) {
+            ServerProfile migrated =
+                    new ServerProfile(
+                            createId(),
+                            displayNameForUrl(legacyUrl),
+                            legacyUrl,
+                            false,
+                            SessionTimeoutPolicy.DEFAULT_MINUTES,
+                            PageScrollMode.MODE_DEFAULT);
+            profiles.add(migrated);
+            selectedProfileId = migrated.id;
+        }
+        if (!TextUtils.isEmpty(prefs.getString(KEY_SERVER_URL, ""))) {
+            prefs.edit().remove(KEY_SERVER_URL).apply();
+        }
+
+        String storedSelected = prefs.getString(KEY_SELECTED_PROFILE, "");
+        if (findProfile(storedSelected) != null) {
+            selectedProfileId = storedSelected;
+        } else if (selectedProfileId.isEmpty() && !profiles.isEmpty()) {
+            selectedProfileId = profiles.get(0).id;
+        } else if (profiles.isEmpty()) {
+            selectedProfileId = "";
+        }
+        saveProfiles();
+    }
+
+    private void saveProfiles() {
+        JSONArray array = new JSONArray();
+        for (ServerProfile profile : profiles) {
+            try {
+                JSONObject item = new JSONObject();
+                item.put("id", profile.id);
+                item.put("name", profile.name);
+                item.put("url", profile.url);
+                item.put("keepSession", profile.keepSession);
+                item.put(
+                        "keepSessionTimeoutMinutes",
+                        SessionTimeoutPolicy.normalize(profile.keepSessionTimeoutMinutes));
+                item.put("pageScrollMode", PageScrollMode.keyOf(profile.pageScrollMode));
+                array.put(item);
+            } catch (JSONException ignored) {
+                // JSONObject only throws for invalid keys; this should not happen.
+            }
+        }
+        prefs.edit()
+                .putString(KEY_SERVER_PROFILES, array.toString())
+                .putString(KEY_SELECTED_PROFILE, selectedProfileId)
+                .apply();
+    }
+
+    private void updateServerSelector() {
+        ServerProfile selected = getSelectedProfile();
+        if (selected == null) {
+            serverNameView.setText(R.string.server_none);
+            serverUrlView.setText("");
+            serverSelector.setContentDescription(getString(R.string.server_none));
+            return;
+        }
+        serverNameView.setText(selected.name);
+        serverUrlView.setText(selected.url);
+        serverSelector.setContentDescription(selected.name + ", " + selected.url);
+    }
+
+    private ServerProfile getSelectedProfile() {
+        return findProfile(selectedProfileId);
+    }
+
+    private ServerProfile findProfile(String id) {
+        if (TextUtils.isEmpty(id)) {
+            return null;
+        }
+        for (ServerProfile profile : profiles) {
+            if (id.equals(profile.id)) {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    private void selectServer(ServerProfile profile) {
+        showProfile(profile, false);
+    }
+
+    private void deleteServer(ServerProfile profile) {
+        boolean wasSelected = profile.id.equals(selectedProfileId);
+        releaseWebView(profile.id);
+        profiles.remove(profile);
+        if (wasSelected) {
+            selectedProfileId = profiles.isEmpty() ? "" : profiles.get(0).id;
+            if (profiles.isEmpty()) {
+                activeWebView = null;
+                updateServerSelector();
+            } else {
+                showProfile(profiles.get(0), false);
+            }
+        }
+        saveProfiles();
+        scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+    }
+
+    private void showServerListDialog() {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_servers);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+        ScrollView scroll = dialog.findViewById(R.id.serverListScroll);
+        LinearLayout list = dialog.findViewById(R.id.serverListContainer);
+        TextView empty = dialog.findViewById(R.id.serverEmptyView);
+        EditText filterInput = dialog.findViewById(R.id.serverFilterInput);
+        Button closeButton = dialog.findViewById(R.id.closeServersButton);
+        Button addButton = dialog.findViewById(R.id.addServerButton);
+
+        filterInput.setVisibility(profiles.isEmpty() ? View.GONE : View.VISIBLE);
+        refreshServerList(dialog, scroll, list, empty, "");
+        filterInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                refreshServerList(dialog, scroll, list, empty, s.toString());
+            }
+        });
+
+        final Handler statusHandler = new Handler(Looper.getMainLooper());
+        final Runnable statusTicker = new Runnable() {
+            @Override
+            public void run() {
+                refreshServerStatuses(list);
+                statusHandler.postDelayed(this, SERVER_STATUS_REFRESH_MS);
+            }
+        };
+        setOnDialogDismissed(
+                dialog, dismissed -> statusHandler.removeCallbacks(statusTicker));
+        statusHandler.postDelayed(statusTicker, SERVER_STATUS_REFRESH_MS);
+
+        closeButton.setOnClickListener(view -> dialog.dismiss());
+        addButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            showEditServerDialog(null);
+        });
+        dialog.show();
+    }
+
+    private void refreshServerList(
+            final Dialog dialog,
+            ScrollView scroll,
+            LinearLayout list,
+            TextView empty,
+            String query) {
+        list.removeAllViews();
+        String keyword = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        int visibleCount = 0;
+        for (ServerProfile profile : profiles) {
+            String name = profile.name == null ? "" : profile.name;
+            String url = profile.url == null ? "" : profile.url;
+            if (!keyword.isEmpty()
+                    && !name.toLowerCase(Locale.ROOT).contains(keyword)
+                    && !url.toLowerCase(Locale.ROOT).contains(keyword)) {
+                continue;
+            }
+            list.addView(createServerRow(profile, dialog, list));
+            visibleCount++;
+        }
+        if (visibleCount == 0) {
+            scroll.setVisibility(View.GONE);
+            empty.setText(
+                    profiles.isEmpty() ? R.string.server_empty : R.string.server_search_empty);
+            empty.setVisibility(View.VISIBLE);
+            return;
+        }
+        empty.setVisibility(View.GONE);
+        scroll.setVisibility(View.VISIBLE);
+        ViewGroup.LayoutParams params = scroll.getLayoutParams();
+        params.height = Math.min(dp(380), visibleCount * dp(88) + dp(4));
+        scroll.setLayoutParams(params);
+    }
+
+    private void refreshServerStatuses(LinearLayout list) {
+        for (int index = 0; index < list.getChildCount(); index += 1) {
+            View row = list.getChildAt(index);
+            Object tag = row.getTag();
+            if (!(tag instanceof ServerProfile)) {
+                continue;
+            }
+            bindServerStatus((ServerProfile) tag, row);
+        }
+    }
+
+    private void bindServerStatus(ServerProfile profile, View row) {
+        TextView keepTag = row.findViewById(R.id.serverRowKeepTag);
+        TextView timeoutTag = row.findViewById(R.id.serverRowTimeoutTag);
+        TextView idleTag = row.findViewById(R.id.serverRowIdleTag);
+
+        if (profile.keepSession) {
+            long timeout = SessionTimeoutPolicy.normalize(profile.keepSessionTimeoutMinutes);
+            keepTag.setText(R.string.server_status_keep_on);
+            keepTag.setBackgroundResource(R.drawable.bg_badge);
+            keepTag.setTextColor(resolveThemeColor(R.attr.mbColorAccent));
+            timeoutTag.setVisibility(View.VISIBLE);
+            timeoutTag.setText(
+                    timeout == SessionTimeoutPolicy.NEVER_MINUTES
+                            ? getString(R.string.duration_never)
+                            : formatTimeout(timeout));
+        } else {
+            keepTag.setText(R.string.server_status_keep_off);
+            keepTag.setBackgroundResource(R.drawable.bg_tag);
+            keepTag.setTextColor(resolveThemeColor(R.attr.mbColorTextSecondary));
+            timeoutTag.setVisibility(View.GONE);
+        }
+
+        String idleText;
+        if (profile.id.equals(selectedProfileId)) {
+            idleText = getString(R.string.server_status_idle_active);
+        } else if (!profile.keepSession) {
+            idleText = getString(R.string.server_status_idle_none);
+        } else if (!profileWebViews.containsKey(profile.id)
+                || !idleTracker.isHidden(profile.id)) {
+            idleText = getString(R.string.server_status_idle_none);
+        } else {
+            long now = SystemClock.elapsedRealtime();
+            long hiddenAt = idleTracker.hiddenAt(profile.id);
+            idleText = formatDuration(Math.max(0L, now - hiddenAt));
+        }
+        idleTag.setText(idleText);
+    }
+
+    private String formatTimeout(long minutes) {
+        if (minutes == SessionTimeoutPolicy.NEVER_MINUTES) {
+            return getString(R.string.duration_never);
+        }
+        String[] options = getResources().getStringArray(R.array.session_timeout_options);
+        int index = SessionTimeoutPolicy.indexOf(minutes);
+        if (index >= 0 && index < options.length) {
+            return options[index];
+        }
+        return formatDuration(minutes * 60_000L);
+    }
+
+    private String formatDuration(long millis) {
+        long totalMinutes = Math.max(0L, millis) / 60_000L;
+        long days = totalMinutes / (24 * 60);
+        long hours = (totalMinutes % (24 * 60)) / 60;
+        long minutes = totalMinutes % 60;
+        if (days > 0) {
+            return hours > 0
+                    ? getString(R.string.duration_days_hours, days, hours)
+                    : getString(R.string.duration_days, days);
+        }
+        if (hours > 0) {
+            return minutes > 0
+                    ? getString(R.string.duration_hours_minutes, hours, minutes)
+                    : getString(R.string.duration_hours, hours);
+        }
+        return getString(R.string.duration_minutes, minutes);
+    }
+
+    private View createServerRow(
+            final ServerProfile profile, final Dialog listDialog, ViewGroup parent) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_server, parent, false);
+        TextView nameView = row.findViewById(R.id.serverRowName);
+        TextView urlView = row.findViewById(R.id.serverRowUrl);
+        TextView currentBadge = row.findViewById(R.id.serverRowCurrent);
+        TextView editButton = row.findViewById(R.id.serverRowEdit);
+        nameView.setText(profile.name);
+        urlView.setText(profile.url);
+        currentBadge.setVisibility(
+                profile.id.equals(selectedProfileId) ? View.VISIBLE : View.GONE);
+        row.setTag(profile);
+        bindServerStatus(profile, row);
+        row.setOnClickListener(view -> {
+            selectServer(profile);
+            listDialog.dismiss();
+        });
+        editButton.setOnClickListener(view -> {
+            listDialog.dismiss();
+            showEditServerDialog(profile);
+        });
+        return row;
+    }
+
+    private void showEditServerDialog(final ServerProfile profile) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_edit_server);
+        TextView title = dialog.findViewById(R.id.editDialogTitle);
+        TextView subtitle = dialog.findViewById(R.id.editDialogSubtitle);
+        EditText nameInput = dialog.findViewById(R.id.serverNameInput);
+        EditText urlInput = dialog.findViewById(R.id.serverUrlInput);
+        CheckBox keepSessionCheckbox = dialog.findViewById(R.id.keepSessionCheckbox);
+        View sessionTimeoutGroup = dialog.findViewById(R.id.sessionTimeoutGroup);
+        Spinner sessionTimeoutSpinner = dialog.findViewById(R.id.sessionTimeoutSpinner);
+        Spinner pageScrollSpinner = dialog.findViewById(R.id.pageScrollSpinner);
+        Button deleteButton = dialog.findViewById(R.id.deleteServerButton);
+        Button cancelButton = dialog.findViewById(R.id.cancelEditServerButton);
+        Button saveButton = dialog.findViewById(R.id.saveServerButton);
+
+        title.setText(profile == null ? R.string.server_add_title : R.string.server_edit_title);
+        subtitle.setText(
+                profile == null ? R.string.server_add_subtitle : R.string.server_edit_subtitle);
+        if (profile != null) {
+            nameInput.setText(profile.name);
+            urlInput.setText(profile.url);
+            keepSessionCheckbox.setChecked(profile.keepSession);
+            deleteButton.setVisibility(View.VISIBLE);
+        }
+        long initialTimeoutMinutes = profile == null
+                ? SessionTimeoutPolicy.DEFAULT_MINUTES
+                : SessionTimeoutPolicy.normalize(profile.keepSessionTimeoutMinutes);
+        ArrayAdapter<CharSequence> timeoutAdapter = ArrayAdapter.createFromResource(
+                this, R.array.session_timeout_options, android.R.layout.simple_spinner_item);
+        timeoutAdapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        sessionTimeoutSpinner.setAdapter(timeoutAdapter);
+        sessionTimeoutSpinner.setSelection(
+                SessionTimeoutPolicy.indexOf(initialTimeoutMinutes), false);
+        ArrayAdapter<CharSequence> pageScrollAdapter = ArrayAdapter.createFromResource(
+                this, R.array.page_scroll_options, android.R.layout.simple_spinner_item);
+        pageScrollAdapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        pageScrollSpinner.setAdapter(pageScrollAdapter);
+        pageScrollSpinner.setSelection(
+                PageScrollMode.indexOf(
+                        profile == null ? PageScrollMode.MODE_DEFAULT : profile.pageScrollMode),
+                false);
+        updateSessionTimeoutVisibility(keepSessionCheckbox, sessionTimeoutGroup);
+        keepSessionCheckbox.setOnCheckedChangeListener(
+                (buttonView, isChecked) ->
+                        updateSessionTimeoutVisibility(
+                                keepSessionCheckbox, sessionTimeoutGroup));
+
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        saveButton.setOnClickListener(view -> {
+            String name = nameInput.getText().toString().trim();
+            String rawUrl = urlInput.getText().toString().trim();
+            if (rawUrl.isEmpty()) {
+                Toast.makeText(
+                        this, R.string.server_url_required, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String normalized = normalizeUrl(rawUrl);
+            if (normalized == null) {
+                Toast.makeText(
+                        this, R.string.server_url_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (name.isEmpty()) {
+                name = displayNameForUrl(normalized);
+            }
+            boolean keepSession = keepSessionCheckbox.isChecked();
+            long keepSessionTimeoutMinutes =
+                    SessionTimeoutPolicy.minutesAt(
+                            sessionTimeoutSpinner.getSelectedItemPosition());
+            int pageScrollMode =
+                    PageScrollMode.modeAt(pageScrollSpinner.getSelectedItemPosition());
+            if (profile == null) {
+                ServerProfile created =
+                        new ServerProfile(
+                                createId(),
+                                name,
+                                normalized,
+                                keepSession,
+                                keepSessionTimeoutMinutes,
+                                pageScrollMode);
+                profiles.add(created);
+                showProfile(created, false);
+            } else {
+                boolean urlChanged = !profile.url.equals(normalized);
+                boolean modeChanged = profile.pageScrollMode != pageScrollMode;
+                profile.name = name;
+                profile.url = normalized;
+                profile.keepSession = keepSession;
+                profile.keepSessionTimeoutMinutes = keepSessionTimeoutMinutes;
+                profile.pageScrollMode = pageScrollMode;
+                if (profile.id.equals(selectedProfileId)) {
+                    updateServerSelector();
+                    if (urlChanged || modeChanged) {
+                        String reloadUrl = urlChanged ? profile.url : currentPageUrl(profile);
+                        releaseWebView(profile.id);
+                        showProfile(profile, true, reloadUrl);
+                    } else {
+                        saveProfiles();
+                    }
+                } else {
+                    if (urlChanged || modeChanged || !profile.keepSession) {
+                        releaseWebView(profile.id);
+                    } else if (profileWebViews.containsKey(profile.id)) {
+                        idleTracker.updateTimeout(
+                                profile.id, profile.keepSessionTimeoutMinutes);
+                        expireIdleSessions();
+                    }
+                    saveProfiles();
+                }
+                scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+            }
+            dialog.dismiss();
+        });
+        if (profile != null) {
+            deleteButton.setOnClickListener(view -> showDeleteConfirmation(profile, dialog));
+        }
+        dialog.show();
+    }
+
+    private String currentPageUrl(ServerProfile profile) {
+        String url = activeWebView != null ? activeWebView.getUrl() : null;
+        if (TextUtils.isEmpty(url) || "about:blank".equals(url)) {
+            return profile.url;
+        }
+        return url;
+    }
+
+    private void updateSessionTimeoutVisibility(
+            CheckBox keepSessionCheckbox, View sessionTimeoutGroup) {
+        sessionTimeoutGroup.setVisibility(
+                keepSessionCheckbox.isChecked() ? View.VISIBLE : View.GONE);
+    }
+
+    private Dialog createStyledDialog(int layoutRes) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(layoutRes);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setDimAmount(0.6f);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            WindowManager.LayoutParams params = window.getAttributes();
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            params.width = Math.max(dp(260), Math.min(dp(420), screenWidth - dp(32)));
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            window.setAttributes(params);
+        }
+        dialog.setOnDismissListener(dismissed -> activeDialogs.remove(dialog));
+        activeDialogs.add(dialog);
+        return dialog;
+    }
+
+    private void showDeleteConfirmation(
+            final ServerProfile profile, final Dialog editDialog) {
+        final Dialog confirm = createStyledDialog(R.layout.dialog_confirm_delete);
+        TextView message = confirm.findViewById(R.id.confirmDeleteMessage);
+        Button cancelButton = confirm.findViewById(R.id.cancelDeleteButton);
+        Button deleteButton = confirm.findViewById(R.id.confirmDeleteButton);
+        message.setText(getString(R.string.server_delete_message, profile.name));
+        cancelButton.setOnClickListener(view -> confirm.dismiss());
+        deleteButton.setOnClickListener(view -> {
+            deleteServer(profile);
+            confirm.dismiss();
+            editDialog.dismiss();
+        });
+        confirm.show();
+    }
+
+    private String normalizeUrl(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (!value.startsWith("http://") && !value.startsWith("https://")) {
+            value = "http://" + value;
+        }
+        Uri uri = Uri.parse(value);
+        String host = uri.getHost();
+        if (TextUtils.isEmpty(host)) {
+            return null;
+        }
+        return value;
+    }
+
+    private String displayNameForUrl(String url) {
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost();
+        return TextUtils.isEmpty(host) ? url : host;
+    }
+
+    private String createId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value,
+                getResources().getDisplayMetrics()));
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                    NOTIFICATION_PERMISSION_REQUEST_CODE);
+        }
+    }
+
+    private void bindAppLockOverlay() {
+        appLockOverlay = findViewById(R.id.appLockOverlay);
+        if (appLockOverlay == null) {
+            return;
+        }
+        passwordUnlockGroup = findViewById(R.id.passwordUnlockGroup);
+        patternUnlockGroup = findViewById(R.id.patternUnlockGroup);
+        fingerprintUnlockGroup = findViewById(R.id.fingerprintUnlockGroup);
+        lockPasswordInput = findViewById(R.id.lockPasswordInput);
+        lockPasswordError = findViewById(R.id.lockPasswordError);
+        lockPatternView = findViewById(R.id.lockPatternView);
+        lockPatternHint = findViewById(R.id.lockPatternHint);
+        unlockFingerprintButton = findViewById(R.id.unlockFingerprintButton);
+        lockFingerprintHint = findViewById(R.id.lockFingerprintHint);
+
+        if (lockPasswordInput != null) {
+            lockPasswordInput.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(
+                        CharSequence text, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(
+                        CharSequence text, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable text) {
+                    if (lockPasswordError != null) {
+                        lockPasswordError.setVisibility(View.GONE);
+                    }
+                }
+            });
+            lockPasswordInput.setOnFocusChangeListener((view, hasFocus) -> {
+                if (hasFocus) {
+                    cancelFingerprintAuth(true);
+                }
+            });
+            lockPasswordInput.setOnEditorActionListener((view, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    attemptPasswordUnlock();
+                    return true;
+                }
+                return false;
+            });
+        }
+        Button unlockPasswordButton = findViewById(R.id.unlockPasswordButton);
+        if (unlockPasswordButton != null) {
+            unlockPasswordButton.setOnClickListener(view -> attemptPasswordUnlock());
+        }
+        if (lockPatternView != null) {
+            lockPatternView.setOnPatternListener(new PatternLockView.OnPatternListener() {
+            @Override
+            public void onPatternStart() {
+                cancelFingerprintAuth(true);
+                if (lockPatternHint != null) {
+                    lockPatternHint.setText(R.string.app_lock_pattern_unlock_hint);
+                }
+                }
+
+                @Override
+                public void onPatternProgress(String pattern) {
+                }
+
+                @Override
+                public void onPatternComplete(String pattern) {
+                    attemptPatternUnlock(pattern);
+                }
+            });
+        }
+        if (unlockFingerprintButton != null) {
+            unlockFingerprintButton.setOnClickListener(view -> {
+                hideKeyboard();
+                startLockFingerprintAuth();
+            });
+        }
+        configureLockOverlay();
+        appLockOverlay.setVisibility(appLocked ? View.VISIBLE : View.GONE);
+    }
+
+    private void configureLockOverlay() {
+        if (appLockStore == null) {
+            return;
+        }
+        if (passwordUnlockGroup != null) {
+            passwordUnlockGroup.setVisibility(
+                    appLockStore.hasPassword() ? View.VISIBLE : View.GONE);
+        }
+        if (patternUnlockGroup != null) {
+            patternUnlockGroup.setVisibility(
+                    appLockStore.hasPattern() ? View.VISIBLE : View.GONE);
+        }
+        if (fingerprintUnlockGroup != null) {
+            fingerprintUnlockGroup.setVisibility(
+                    appLockStore.isFingerprintEnabled() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void lockApp() {
+        if (appLockStore == null || !appLockStore.hasAnyLockMethod()) {
+            return;
+        }
+        appLocked = true;
+        appPausedAt = 0L;
+        cancelFingerprintAuth(false);
+        clearLockOverlay();
+        configureLockOverlay();
+        if (appLockOverlay != null) {
+            appLockOverlay.setVisibility(View.VISIBLE);
+        }
+        hideKeyboard();
+        if (appLockOverlay != null) {
+            appLockOverlay.requestFocus();
+            appLockOverlay.post(() -> {
+                if (!appLocked || appLockOverlay == null) {
+                    return;
+                }
+                if (lockPasswordInput != null && lockPasswordInput.hasFocus()) {
+                    hideKeyboard();
+                    cancelFingerprintAuth(false);
+                }
+                appLockOverlay.requestFocus();
+                startLockFingerprintIfNeeded();
+            });
+        }
+    }
+
+    private void unlockApp() {
+        appLocked = false;
+        appPausedAt = 0L;
+        cancelFingerprintAuth(false);
+        if (appLockOverlay != null) {
+            appLockOverlay.setVisibility(View.GONE);
+        }
+        clearLockOverlay();
+        hideKeyboard();
+    }
+
+    private void lockIfPausedTooLong() {
+        if (appPausedAt == 0L) {
+            return;
+        }
+        long elapsed = SystemClock.elapsedRealtime() - appPausedAt;
+        appPausedAt = 0L;
+        long graceMs = appLockStore == null
+                ? AppLockGracePolicy.toMillis(AppLockGracePolicy.DEFAULT_SECONDS)
+                : AppLockGracePolicy.toMillis(appLockStore.getBackgroundGraceSeconds());
+        if (elapsed < graceMs) {
+            return;
+        }
+        if (appLockStore != null && appLockStore.hasAnyLockMethod()) {
+            lockApp();
+        }
+    }
+
+    private void clearLockOverlay() {
+        if (lockPasswordInput != null) {
+            lockPasswordInput.setText("");
+        }
+        if (lockPasswordError != null) {
+            lockPasswordError.setVisibility(View.GONE);
+        }
+        if (lockPatternView != null) {
+            lockPatternView.clearPattern();
+        }
+        if (lockPatternHint != null) {
+            lockPatternHint.setText(R.string.app_lock_pattern_unlock_hint);
+        }
+        if (unlockFingerprintButton != null) {
+            unlockFingerprintButton.setEnabled(true);
+            unlockFingerprintButton.setText(R.string.app_lock_unlock_fingerprint);
+        }
+        if (lockFingerprintHint != null) {
+            lockFingerprintHint.setText(R.string.app_lock_fingerprint_scan);
+        }
+    }
+
+    private void attemptPasswordUnlock() {
+        if (appLockStore == null
+                || lockPasswordInput == null
+                || !appLockStore.hasPassword()) {
+            return;
+        }
+        if (appLockStore.verifyPassword(lockPasswordInput.getText().toString())) {
+            unlockApp();
+            return;
+        }
+        lockPasswordInput.setText("");
+        lockPasswordInput.requestFocus();
+        if (lockPasswordError != null) {
+            lockPasswordError.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void attemptPatternUnlock(String pattern) {
+        if (appLockStore == null
+                || lockPatternView == null
+                || !appLockStore.hasPattern()) {
+            return;
+        }
+        if (appLockStore.verifyPattern(pattern)) {
+            unlockApp();
+        } else {
+            if (lockPatternHint != null) {
+                lockPatternHint.setText(R.string.app_lock_pattern_wrong);
+            }
+            lockPatternView.clearPattern();
+        }
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) {
+            return;
+        }
+        InputMethodManager inputMethodManager =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (inputMethodManager != null) {
+            inputMethodManager.hideSoftInputFromWindow(
+                    focused.getWindowToken(), 0);
+        }
+        focused.clearFocus();
+    }
+
+    private void setLockFingerprintBusy(boolean busy) {
+        if (unlockFingerprintButton == null) {
+            return;
+        }
+        unlockFingerprintButton.setEnabled(!busy);
+        unlockFingerprintButton.setText(
+                busy
+                        ? R.string.app_lock_unlock_fingerprint_busy
+                        : R.string.app_lock_unlock_fingerprint);
+    }
+
+    private void startLockFingerprintIfNeeded() {
+        if (!appLocked
+                || appLockStore == null
+                || !appLockStore.isFingerprintEnabled()
+                || fingerprintInFlight) {
+            return;
+        }
+        if (lockPasswordInput != null && lockPasswordInput.hasFocus()) {
+            return;
+        }
+        int availability = fingerprintAvailability();
+        if (availability != FINGERPRINT_OK) {
+            if (lockFingerprintHint != null) {
+                lockFingerprintHint.setText(
+                        availability == FINGERPRINT_NOT_ENROLLED
+                                ? R.string.app_lock_fingerprint_not_enrolled
+                                : R.string.app_lock_fingerprint_unavailable);
+            }
+            setLockFingerprintBusy(false);
+            return;
+        }
+        startLockFingerprintAuth();
+    }
+
+    private void startLockFingerprintAuth() {
+        if (!appLocked
+                || appLockStore == null
+                || !appLockStore.isFingerprintEnabled()
+                || fingerprintInFlight) {
+            return;
+        }
+        setLockFingerprintBusy(true);
+        if (lockFingerprintHint != null) {
+            lockFingerprintHint.setText(R.string.app_lock_fingerprint_scan);
+        }
+        startFingerprintAuth(new FingerprintAuthCallback() {
+            @Override
+            public void onSucceeded() {
+                unlockApp();
+            }
+
+            @Override
+            public void onFailed(boolean fatal, CharSequence message) {
+                if (fatal) {
+                    setLockFingerprintBusy(false);
+                }
+                if (lockFingerprintHint != null) {
+                    lockFingerprintHint.setText(message);
+                }
+            }
+
+            @Override
+            public void onCanceled() {
+                setLockFingerprintBusy(false);
+                if (lockFingerprintHint != null) {
+                    lockFingerprintHint.setText(R.string.app_lock_fingerprint_scan);
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void startFingerprintAuth(FingerprintAuthCallback callback) {
+        cancelFingerprintAuthInternal();
+        FingerprintManager manager = getSystemService(FingerprintManager.class);
+        if (manager == null) {
+            callback.onFailed(
+                    true, getString(R.string.app_lock_fingerprint_unavailable));
+            return;
+        }
+        final int generation = fingerprintGeneration;
+        fingerprintCallback = callback;
+        fingerprintInFlight = true;
+        fingerprintCancellationSignal = new CancellationSignal();
+        try {
+            manager.authenticate(
+                    null,
+                    fingerprintCancellationSignal,
+                    0,
+                    new FingerprintManager.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(
+                                FingerprintManager.AuthenticationResult result) {
+                            if (generation != fingerprintGeneration) {
+                                return;
+                            }
+                            fingerprintInFlight = false;
+                            fingerprintCallback = null;
+                            fingerprintCancellationSignal = null;
+                            callback.onSucceeded();
+                        }
+
+                        @Override
+                        public void onAuthenticationFailed() {
+                            if (generation != fingerprintGeneration) {
+                                return;
+                            }
+                            callback.onFailed(
+                                    false,
+                                    getString(R.string.app_lock_fingerprint_not_recognized));
+                        }
+
+                        @Override
+                        public void onAuthenticationError(
+                                int errorCode, CharSequence errString) {
+                            if (generation != fingerprintGeneration) {
+                                return;
+                            }
+                            fingerprintInFlight = false;
+                            fingerprintCallback = null;
+                            fingerprintCancellationSignal = null;
+                            if (errorCode == FingerprintManager.FINGERPRINT_ERROR_CANCELED) {
+                                callback.onCanceled();
+                            } else {
+                                callback.onFailed(
+                                        true,
+                                        fingerprintErrorMessage(errorCode, errString));
+                            }
+                        }
+                    },
+                    fingerprintHandler);
+        } catch (RuntimeException error) {
+            fingerprintInFlight = false;
+            fingerprintCallback = null;
+            fingerprintCancellationSignal = null;
+            callback.onFailed(
+                    true, getString(R.string.app_lock_fingerprint_unavailable));
+        }
+    }
+
+    private void cancelFingerprintAuth(boolean notify) {
+        FingerprintAuthCallback callback = fingerprintCallback;
+        boolean shouldNotify = notify && fingerprintInFlight && callback != null;
+        cancelFingerprintAuthInternal();
+        if (shouldNotify) {
+            callback.onCanceled();
+        }
+    }
+
+    private void cancelFingerprintAuthInternal() {
+        fingerprintGeneration += 1;
+        CancellationSignal signal = fingerprintCancellationSignal;
+        fingerprintCallback = null;
+        fingerprintInFlight = false;
+        fingerprintCancellationSignal = null;
+        if (signal != null) {
+            signal.cancel();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private int fingerprintAvailability() {
+        FingerprintManager manager = getSystemService(FingerprintManager.class);
+        if (manager == null) {
+            return FINGERPRINT_UNAVAILABLE;
+        }
+        try {
+            if (!manager.isHardwareDetected()) {
+                return FINGERPRINT_UNAVAILABLE;
+            }
+            if (!manager.hasEnrolledFingerprints()) {
+                return FINGERPRINT_NOT_ENROLLED;
+            }
+            return FINGERPRINT_OK;
+        } catch (SecurityException error) {
+            return FINGERPRINT_UNAVAILABLE;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private CharSequence fingerprintErrorMessage(int errorCode, CharSequence errString) {
+        if (errorCode == FingerprintManager.FINGERPRINT_ERROR_LOCKOUT
+                || errorCode == FingerprintManager.FINGERPRINT_ERROR_LOCKOUT_PERMANENT) {
+            return getString(R.string.app_lock_fingerprint_locked);
+        }
+        if (errorCode == FingerprintManager.FINGERPRINT_ERROR_TIMEOUT) {
+            return getString(R.string.app_lock_fingerprint_timeout);
+        }
+        if (errorCode == FingerprintManager.FINGERPRINT_ERROR_HW_UNAVAILABLE) {
+            return getString(R.string.app_lock_fingerprint_unavailable);
+        }
+        return TextUtils.isEmpty(errString)
+                ? getString(R.string.app_lock_fingerprint_error)
+                : errString;
+    }
+
+    private void showSettingsDialog() {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_settings);
+        final Switch passwordSwitch = dialog.findViewById(R.id.passwordSwitch);
+        final Switch patternSwitch = dialog.findViewById(R.id.patternSwitch);
+        final Switch fingerprintSwitch = dialog.findViewById(R.id.fingerprintSwitch);
+        final Spinner backgroundGraceSpinner =
+                dialog.findViewById(R.id.backgroundGraceSpinner);
+        Button closeButton = dialog.findViewById(R.id.closeSettingsButton);
+        final boolean[] syncing = {false};
+
+        setSwitchChecked(passwordSwitch, appLockStore.hasPassword(), syncing);
+        setSwitchChecked(patternSwitch, appLockStore.hasPattern(), syncing);
+        setSwitchChecked(
+                fingerprintSwitch, appLockStore.isFingerprintEnabled(), syncing);
+        ArrayAdapter<CharSequence> graceAdapter = ArrayAdapter.createFromResource(
+                this, R.array.app_lock_grace_options, android.R.layout.simple_spinner_item);
+        graceAdapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        backgroundGraceSpinner.setAdapter(graceAdapter);
+        backgroundGraceSpinner.setSelection(
+                AppLockGracePolicy.indexOf(appLockStore.getBackgroundGraceSeconds()), false);
+        backgroundGraceSpinner.setOnItemSelectedListener(
+                new AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(
+                            AdapterView<?> parent, View view, int position, long id) {
+                        appLockStore.setBackgroundGraceSeconds(
+                                AppLockGracePolicy.secondsAt(position));
+                    }
+
+                    @Override
+                    public void onNothingSelected(AdapterView<?> parent) {
+                    }
+                });
+
+        final Runnable revertPassword =
+                () -> setSwitchChecked(passwordSwitch, false, syncing);
+        final Runnable revertPattern =
+                () -> setSwitchChecked(patternSwitch, false, syncing);
+        final Runnable revertFingerprint =
+                () -> setSwitchChecked(fingerprintSwitch, false, syncing);
+
+        passwordSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncing[0]) {
+                return;
+            }
+            if (isChecked) {
+                showPasswordSetupDialog(revertPassword);
+                return;
+            }
+            if (appLockStore.isFingerprintEnabled() && !appLockStore.hasPattern()) {
+                Toast.makeText(
+                                this,
+                                R.string.app_lock_fingerprint_backup_keep,
+                                Toast.LENGTH_LONG)
+                        .show();
+                revertPassword.run();
+                return;
+            }
+            appLockStore.clearPassword();
+            Toast.makeText(
+                            this, R.string.app_lock_password_disabled, Toast.LENGTH_SHORT)
+                    .show();
+        });
+
+        patternSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncing[0]) {
+                return;
+            }
+            if (isChecked) {
+                showPatternSetupDialog(revertPattern);
+                return;
+            }
+            if (appLockStore.isFingerprintEnabled() && !appLockStore.hasPassword()) {
+                Toast.makeText(
+                                this,
+                                R.string.app_lock_fingerprint_backup_keep,
+                                Toast.LENGTH_LONG)
+                        .show();
+                revertPattern.run();
+                return;
+            }
+            appLockStore.clearPattern();
+            Toast.makeText(
+                            this, R.string.app_lock_pattern_disabled, Toast.LENGTH_SHORT)
+                    .show();
+        });
+
+        fingerprintSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncing[0]) {
+                return;
+            }
+            if (!isChecked) {
+                appLockStore.setFingerprintEnabled(false);
+                Toast.makeText(
+                                this,
+                                R.string.app_lock_fingerprint_disabled,
+                                Toast.LENGTH_SHORT)
+                        .show();
+                return;
+            }
+            if (!appLockStore.hasBackupLockMethod()) {
+                Toast.makeText(
+                                this,
+                                R.string.app_lock_fingerprint_backup_required,
+                                Toast.LENGTH_LONG)
+                        .show();
+                revertFingerprint.run();
+                return;
+            }
+            int availability = fingerprintAvailability();
+            if (availability != FINGERPRINT_OK) {
+                Toast.makeText(
+                                this,
+                                availability == FINGERPRINT_NOT_ENROLLED
+                                        ? R.string.app_lock_fingerprint_not_enrolled
+                                        : R.string.app_lock_fingerprint_unavailable,
+                                Toast.LENGTH_LONG)
+                        .show();
+                revertFingerprint.run();
+                return;
+            }
+            showFingerprintSetupDialog(revertFingerprint);
+        });
+
+        closeButton.setOnClickListener(view -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private void showPasswordSetupDialog(Runnable revert) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_set_password);
+        final EditText newPassword = dialog.findViewById(R.id.newPasswordInput);
+        final EditText confirmPassword = dialog.findViewById(R.id.confirmPasswordInput);
+        Button cancelButton = dialog.findViewById(R.id.cancelSetPasswordButton);
+        Button saveButton = dialog.findViewById(R.id.savePasswordButton);
+        final boolean[] saved = {false};
+
+        Runnable save =
+                () -> {
+                    String password = newPassword.getText().toString();
+                    if (!LockCredentials.isValidPassword(password)) {
+                        Toast.makeText(
+                                        this,
+                                        R.string.app_lock_password_too_short,
+                                        Toast.LENGTH_SHORT)
+                                .show();
+                        return;
+                    }
+                    if (!password.equals(confirmPassword.getText().toString())) {
+                        Toast.makeText(
+                                        this,
+                                        R.string.app_lock_password_mismatch,
+                                        Toast.LENGTH_SHORT)
+                                .show();
+                        return;
+                    }
+                    saved[0] = true;
+                    appLockStore.setPassword(password);
+                    Toast.makeText(
+                                    this, R.string.app_lock_password_saved, Toast.LENGTH_SHORT)
+                            .show();
+                    dialog.dismiss();
+                };
+
+        saveButton.setOnClickListener(view -> save.run());
+        confirmPassword.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                save.run();
+                return true;
+            }
+            return false;
+        });
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        setOnDialogDismissed(
+                dialog, dismissed -> {
+                    if (!saved[0]) {
+                        revert.run();
+                    }
+                });
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+    }
+
+    private void showPatternSetupDialog(Runnable revert) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_set_pattern);
+        final PatternLockView patternView = dialog.findViewById(R.id.setupPatternView);
+        final TextView status = dialog.findViewById(R.id.patternSetupStatus);
+        Button cancelButton = dialog.findViewById(R.id.cancelSetPatternButton);
+        final boolean[] saved = {false};
+        final String[] firstPattern = {null};
+
+        patternView.setOnPatternListener(new PatternLockView.OnPatternListener() {
+            @Override
+            public void onPatternStart() {
+                status.setText(
+                        firstPattern[0] == null
+                                ? R.string.app_lock_pattern_draw
+                                : R.string.app_lock_pattern_confirm);
+            }
+
+            @Override
+            public void onPatternProgress(String pattern) {
+            }
+
+            @Override
+            public void onPatternComplete(String pattern) {
+                if (!LockCredentials.isValidPattern(pattern)) {
+                    firstPattern[0] = null;
+                    status.setText(R.string.app_lock_pattern_too_short);
+                    patternView.clearPattern();
+                    return;
+                }
+                if (firstPattern[0] == null) {
+                    firstPattern[0] = pattern;
+                    status.setText(R.string.app_lock_pattern_confirm);
+                    patternView.clearPattern();
+                    return;
+                }
+                if (firstPattern[0].equals(pattern)) {
+                    saved[0] = true;
+                    appLockStore.setPattern(pattern);
+                    Toast.makeText(
+                                    MainActivity.this,
+                                    R.string.app_lock_pattern_saved,
+                                    Toast.LENGTH_SHORT)
+                            .show();
+                    dialog.dismiss();
+                    return;
+                }
+                firstPattern[0] = null;
+                status.setText(R.string.app_lock_pattern_mismatch);
+                patternView.clearPattern();
+            }
+        });
+
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        setOnDialogDismissed(
+                dialog, dismissed -> {
+                    if (!saved[0]) {
+                        revert.run();
+                    }
+                });
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+    }
+
+    private void showFingerprintSetupDialog(Runnable revert) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_fingerprint);
+        final TextView status = dialog.findViewById(R.id.fingerprintDialogStatus);
+        final Button retryButton = dialog.findViewById(R.id.retryFingerprintButton);
+        Button cancelButton = dialog.findViewById(R.id.cancelFingerprintButton);
+        final boolean[] saved = {false};
+
+        final FingerprintAuthCallback callback = new FingerprintAuthCallback() {
+            @Override
+            public void onSucceeded() {
+                saved[0] = true;
+                appLockStore.setFingerprintEnabled(true);
+                Toast.makeText(
+                                MainActivity.this,
+                                R.string.app_lock_fingerprint_saved,
+                                Toast.LENGTH_SHORT)
+                        .show();
+                if (dialog.isShowing()) {
+                    dialog.dismiss();
+                }
+            }
+
+            @Override
+            public void onFailed(boolean fatal, CharSequence message) {
+                status.setText(message);
+                retryButton.setVisibility(fatal ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onCanceled() {
+                status.setText(R.string.app_lock_fingerprint_canceled);
+                retryButton.setVisibility(View.VISIBLE);
+            }
+        };
+
+        Runnable start = () -> {
+            retryButton.setVisibility(View.GONE);
+            status.setText(R.string.app_lock_fingerprint_scan);
+            startFingerprintAuth(callback);
+        };
+        retryButton.setOnClickListener(view -> start.run());
+        cancelButton.setOnClickListener(view -> {
+            cancelFingerprintAuthInternal();
+            dialog.dismiss();
+        });
+        setOnDialogDismissed(
+                dialog, dismissed -> {
+                    cancelFingerprintAuthInternal();
+                    if (!saved[0]) {
+                        revert.run();
+                    }
+                });
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+        start.run();
+    }
+
+    private void setSwitchChecked(Switch toggle, boolean checked, boolean[] syncing) {
+        if (toggle == null) {
+            return;
+        }
+        syncing[0] = true;
+        toggle.setChecked(checked);
+        syncing[0] = false;
+    }
+
+    private void setOnDialogDismissed(
+            Dialog dialog, DialogInterface.OnDismissListener listener) {
+        dialog.setOnDismissListener(dismissed -> {
+            activeDialogs.remove(dismissed);
+            if (listener != null) {
+                listener.onDismiss(dismissed);
+            }
+        });
+    }
+
+    private void dismissActiveDialogs() {
+        List<Dialog> snapshot = new ArrayList<>(activeDialogs);
+        for (int index = snapshot.size() - 1; index >= 0; index -= 1) {
+            Dialog dialog = snapshot.get(index);
+            if (dialog.isShowing()) {
+                dialog.dismiss();
+            }
+        }
+        activeDialogs.clear();
+    }
+
+    private void handleBackPressed() {
+        if (appLocked) {
+            moveTaskToBack(true);
+            return;
+        }
+        if (activeWebView != null && activeWebView.canGoBack()) {
+            activeWebView.goBack();
+            return;
+        }
+        finish();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleBackPressed();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        lockIfPausedTooLong();
+        if (activeWebView != null) {
+            activeWebView.onResume();
+            activeWebView.resumeTimers();
+        }
+        if (appLocked) {
+            startLockFingerprintIfNeeded();
+        }
+        expireIdleSessions();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        cancelFingerprintAuth(true);
+        if (!appLocked && appLockStore != null && appLockStore.hasAnyLockMethod()) {
+            appPausedAt = SystemClock.elapsedRealtime();
+            dismissActiveDialogs();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
+            return;
+        }
+        if (filePathCallback == null) {
+            return;
+        }
+        Uri[] results = null;
+        if (resultCode == RESULT_OK && data != null) {
+            if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                int count = data.getClipData().getItemCount();
+                results = new Uri[count];
+                for (int index = 0; index < count; index += 1) {
+                    results[index] = data.getClipData().getItemAt(index).getUri();
+                }
+            } else if (data.getData() != null) {
+                results = new Uri[] {data.getData()};
+            }
+        }
+        filePathCallback.onReceiveValue(results);
+        filePathCallback = null;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        if (activeWebView != null) {
+            activeWebView.saveState(outState);
+            String currentUrl = activeWebView.getUrl();
+            if (!TextUtils.isEmpty(currentUrl)) {
+                outState.putString(STATE_WEBVIEW_URL, currentUrl);
+            }
+        }
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (THEME_SYSTEM.equals(getThemeMode())) {
+            boolean dark =
+                    (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                            == Configuration.UI_MODE_NIGHT_YES;
+            if (dark != appliedDarkTheme) {
+                applyThemeInPlace();
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelFingerprintAuth(false);
+        dismissActiveDialogs();
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+        for (String downloadId : new ArrayList<>(pageDownloads.keySet())) {
+            closePageDownload(downloadId, true);
+        }
+        idleHandler.removeCallbacksAndMessages(null);
+        List<String> profileIds = new ArrayList<>(profileWebViews.keySet());
+        for (String profileId : profileIds) {
+            releaseWebView(profileId);
+        }
+        activeWebView = null;
+        if (isFinishing()) {
+            KeepAliveService.stop(this);
+        }
+        super.onDestroy();
+    }
+}
