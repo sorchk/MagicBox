@@ -147,4 +147,7 @@
     <string name="key_panel_hint">Ctrl / Alt / Shift / Cmd 只对下一个键生效</string>
     <string name="key_panel_close">关闭功能键面板</string>
     <string name="key_panel_handle">打开功能键面板</string>
+    <string name="js_dialog_title">网页消息</string>
+    <string name="js_dialog_ok">确定</string>
+    <string name="js_dialog_prompt_hint">请输入内容</string>
 </resources>

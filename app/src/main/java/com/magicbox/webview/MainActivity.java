@@ -45,6 +45,8 @@ import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -117,6 +119,12 @@ public class MainActivity extends Activity {
         void onCanceled();
     }
 
+    private interface JsDialogCallback {
+        void onConfirm(String text);
+
+        void onCancel();
+    }
+
     private static final class ServerProfile {
         final String id;
         String name;
@@ -165,6 +173,7 @@ public class MainActivity extends Activity {
     private KeyPanelOverlay keyPanelOverlay;
     private KeyPanelController keyPanelController;
     private boolean keyPanelForeground = true;
+    private boolean keyPanelSystemModalActive;
     private String autofillGuardScript;
     private String pageZoomAdaptScript;
     private String pageDesktopViewportScript;
@@ -265,10 +274,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void beginKeyPanelSystemModal() {
+        keyPanelSystemModalActive = true;
+        if (keyPanelController != null) {
+            keyPanelController.onModalUiShown();
+        }
+    }
+
+    private void endKeyPanelSystemModal() {
+        keyPanelSystemModalActive = false;
+        refreshKeyPanelAvailability();
+    }
+
     private boolean canShowKeyPanel() {
         return activeWebView != null
                 && !appLocked
                 && keyPanelForeground
+                && !keyPanelSystemModalActive
                 && !hasShowingDialog();
     }
 
@@ -763,6 +785,61 @@ public class MainActivity extends Activity {
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public boolean onJsAlert(
+                    WebView view, String url, String message, final JsResult result) {
+                showJsDialog(message, null, false, false, new JsDialogCallback() {
+                    @Override
+                    public void onConfirm(String text) {
+                        result.confirm();
+                    }
+
+                    @Override
+                    public void onCancel() {
+                        result.cancel();
+                    }
+                });
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(
+                    WebView view, String url, String message, final JsResult result) {
+                showJsDialog(message, null, false, true, new JsDialogCallback() {
+                    @Override
+                    public void onConfirm(String text) {
+                        result.confirm();
+                    }
+
+                    @Override
+                    public void onCancel() {
+                        result.cancel();
+                    }
+                });
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(
+                    WebView view,
+                    String url,
+                    String message,
+                    String defaultValue,
+                    final JsPromptResult result) {
+                showJsDialog(message, defaultValue, true, true, new JsDialogCallback() {
+                    @Override
+                    public void onConfirm(String text) {
+                        result.confirm(text);
+                    }
+
+                    @Override
+                    public void onCancel() {
+                        result.cancel();
+                    }
+                });
+                return true;
+            }
+
+            @Override
             public boolean onShowFileChooser(
                     WebView view,
                     ValueCallback<Uri[]> callback,
@@ -783,11 +860,13 @@ public class MainActivity extends Activity {
                         intent.setType(acceptTypes[0]);
                     }
                 }
+                beginKeyPanelSystemModal();
                 try {
                     startActivityForResult(
                             Intent.createChooser(intent, getString(R.string.choose_file)),
                             FILE_CHOOSER_REQUEST_CODE);
                 } catch (RuntimeException error) {
+                    endKeyPanelSystemModal();
                     filePathCallback = null;
                     callback.onReceiveValue(null);
                     return false;
@@ -1861,6 +1940,56 @@ public class MainActivity extends Activity {
                 keepSessionCheckbox.isChecked() ? View.VISIBLE : View.GONE);
     }
 
+    private void showJsDialog(
+            String message,
+            String defaultValue,
+            boolean showInput,
+            boolean showCancelButton,
+            final JsDialogCallback callback) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_js_message);
+        TextView title = dialog.findViewById(R.id.jsDialogTitle);
+        TextView messageView = dialog.findViewById(R.id.jsDialogMessage);
+        final EditText input = dialog.findViewById(R.id.jsDialogInput);
+        Button cancelButton = dialog.findViewById(R.id.jsDialogCancel);
+        Button okButton = dialog.findViewById(R.id.jsDialogOk);
+        title.setText(R.string.js_dialog_title);
+        messageView.setText(message != null ? message : "");
+        if (showInput) {
+            input.setVisibility(View.VISIBLE);
+            input.setText(defaultValue != null ? defaultValue : "");
+            input.setSelection(input.getText().length());
+        } else {
+            input.setVisibility(View.GONE);
+        }
+        cancelButton.setVisibility(showCancelButton ? View.VISIBLE : View.GONE);
+        final boolean[] completed = new boolean[] {false};
+        cancelButton.setOnClickListener(view -> {
+            if (completed[0]) {
+                return;
+            }
+            completed[0] = true;
+            dialog.dismiss();
+            callback.onCancel();
+        });
+        okButton.setOnClickListener(view -> {
+            if (completed[0]) {
+                return;
+            }
+            completed[0] = true;
+            final String value = showInput ? input.getText().toString() : null;
+            dialog.dismiss();
+            callback.onConfirm(value);
+        });
+        setOnDialogDismissed(dialog, dismissed -> {
+            if (completed[0]) {
+                return;
+            }
+            completed[0] = true;
+            callback.onCancel();
+        });
+        dialog.show();
+    }
+
     private Dialog createStyledDialog(int layoutRes) {
         final Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1876,7 +2005,15 @@ public class MainActivity extends Activity {
             params.height = WindowManager.LayoutParams.WRAP_CONTENT;
             window.setAttributes(params);
         }
-        dialog.setOnDismissListener(dismissed -> activeDialogs.remove(dialog));
+        dialog.setOnShowListener(shown -> {
+            if (keyPanelController != null) {
+                keyPanelController.onModalUiShown();
+            }
+        });
+        dialog.setOnDismissListener(dismissed -> {
+            activeDialogs.remove(dialog);
+            refreshKeyPanelAvailability();
+        });
         activeDialogs.add(dialog);
         return dialog;
     }
@@ -1937,6 +2074,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
+            beginKeyPanelSystemModal();
             requestPermissions(
                     new String[] {Manifest.permission.POST_NOTIFICATIONS},
                     NOTIFICATION_PERMISSION_REQUEST_CODE);
@@ -2048,6 +2186,9 @@ public class MainActivity extends Activity {
         }
         appLocked = true;
         appPausedAt = 0L;
+        if (keyPanelController != null) {
+            keyPanelController.onModalUiShown();
+        }
         cancelFingerprintAuth(false);
         clearLockOverlay();
         configureLockOverlay();
@@ -2080,6 +2221,7 @@ public class MainActivity extends Activity {
         }
         clearLockOverlay();
         hideKeyboard();
+        refreshKeyPanelAvailability();
     }
 
     private void lockIfPausedTooLong() {
@@ -2681,6 +2823,7 @@ public class MainActivity extends Activity {
             Dialog dialog, DialogInterface.OnDismissListener listener) {
         dialog.setOnDismissListener(dismissed -> {
             activeDialogs.remove(dismissed);
+            refreshKeyPanelAvailability();
             if (listener != null) {
                 listener.onDismiss(dismissed);
             }
@@ -2757,6 +2900,7 @@ public class MainActivity extends Activity {
         if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
             return;
         }
+        endKeyPanelSystemModal();
         if (filePathCallback == null) {
             return;
         }
@@ -2774,6 +2918,15 @@ public class MainActivity extends Activity {
         }
         filePathCallback.onReceiveValue(results);
         filePathCallback = null;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            endKeyPanelSystemModal();
+        }
     }
 
     @Override
