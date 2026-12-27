@@ -24,6 +24,26 @@ removed. It has no Netcatty runtime dependency.
   and add/edit/delete. Each saved service also stores its favorite flag, group,
   last opened time and open count; old saved data loads with defaults. A kept
   server's row in the center shows its keep time and, when hidden, idle time.
+- Each saved service has its own WebView profile, so two services pointing to
+  the same address keep separate cookies, cache, localStorage, IndexedDB and
+  service workers; signing in as a different account in one service does not
+  affect the other. The add/edit dialog of an existing service shows a
+  **本地数据** (local data) section with a **清除本地数据** (clear local data)
+  button that wipes only that service's login state, cookies, cache and web
+  data; the page reloads signed out while every other service keeps its
+  session. Deleting a service also clears its browser data, and unused old
+  profiles are removed when the app starts. Renaming a service, changing its
+  URL or moving it to another group never clears its login state. After
+  upgrading from a version without isolation, the old shared default-profile
+  data is cleared once.
+- Profile isolation requires a system WebView with multi-profile support. On
+  older WebView builds all services fall back to the shared default profile:
+  the **本地数据** section of the edit dialog hides the **清除本地数据** button
+  and shows a hint that the current system WebView cannot isolate per-service
+  data, so a single service cannot be cleared on its own. Adding, editing,
+  switching and deleting services keep working (deleting only removes the
+  saved entry). If binding a page to its profile fails at runtime, that page
+  uses the default profile for that load and a hint is shown once.
 - Each saved server has a **会话保持** (session keep) option in the add/edit
   dialog. When enabled, that server keeps its own WebView alive while you
   switch to another server, so switching back restores the page without
@@ -53,10 +73,11 @@ removed. It has no Netcatty runtime dependency.
 - Supports WebView file uploads and Android back navigation inside page history.
 - Supports page downloads: HTTP/HTTPS download links (for example a
   `Content-Disposition: attachment` link) are handed to Android's
-  DownloadManager together with the page's cookies and user agent, so the file
-  is saved to the system Downloads folder and shown in the notification shade;
-  `blob:` and `data:` links are streamed out of the page through a JavaScript
-  bridge and saved the same way.
+  DownloadManager together with the cookies and user agent of the service
+  profile that owns the originating page, so the file is saved to the system
+  Downloads folder and shown in the notification shade; `blob:` and `data:`
+  links are streamed out of the page through a JavaScript bridge and saved the
+  same way.
 - Provides a floating key panel opened from the right edge of the page: three
   swipeable groups (function, symbol, `F1`–`F12`) with configurable columns,
   rows, panel opacity and per-group key order. Common keys such as Shift, Cmd,
