@@ -88,7 +88,7 @@
     <string name="server_favorite_off">☆</string>
     <string name="server_delete">删除</string>
     <string name="server_delete_title">删除服务？</string>
-    <string name="server_delete_message">确定删除“%1$s”吗？保存的地址也会被移除。</string>
+    <string name="server_delete_message">确定删除“%1$s”吗？保存的地址和该服务的浏览器数据也会被清除。</string>
     <string name="server_url_required">请输入 Web 地址</string>
     <string name="server_url_invalid">请输入有效的服务地址</string>
     <string name="server_ungrouped">未分组</string>

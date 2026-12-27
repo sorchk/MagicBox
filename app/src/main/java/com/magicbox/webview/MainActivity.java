@@ -1734,7 +1734,7 @@ public class MainActivity extends Activity {
 
     private void deleteServer(ServerProfile profile) {
         boolean wasSelected = profile.id.equals(selectedProfileId);
-        releaseWebView(profile.id);
+        discardServerWebData(profile);
         profiles.remove(profile);
         if (wasSelected) {
             selectedProfileId = profiles.isEmpty() ? "" : profiles.get(0).id;
