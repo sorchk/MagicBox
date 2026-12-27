@@ -173,6 +173,10 @@ public class MainActivity extends Activity {
     private FrameLayout webViewContainer;
     private final Map<String, ServerPage> profileWebViews = new LinkedHashMap<>();
     private WebView activeWebView;
+    private PageLoadingOverlay pageLoadingOverlay;
+    private final PageLoadingState pageLoadingState = new PageLoadingState();
+    private final Handler pageLoadingHandler = new Handler(Looper.getMainLooper());
+    private final Runnable pageLoadingFadeRunnable = this::fadeOutPageLoading;
     private KeyPanelOverlay keyPanelOverlay;
     private KeyPanelController keyPanelController;
     private KeyPanelSettingsStore keyPanelSettingsStore;
@@ -242,6 +246,12 @@ public class MainActivity extends Activity {
         ImageButton refreshButton = findViewById(R.id.refreshButton);
         View settingsButton = findViewById(R.id.settingsButton);
         webViewContainer = findViewById(R.id.webViewContainer);
+        pageLoadingOverlay = findViewById(R.id.pageLoadingOverlay);
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        pageLoadingState.reset();
+        if (pageLoadingOverlay != null) {
+            pageLoadingOverlay.hideImmediately();
+        }
         keyPanelOverlay = findViewById(R.id.keyPanelOverlay);
         if (keyPanelController != null) {
             keyPanelController.detach();
@@ -563,6 +573,7 @@ public class MainActivity extends Activity {
         page.webView.destroy();
         if (activeWebView == page.webView) {
             activeWebView = null;
+            resetPageLoading();
             refreshKeyPanelAvailability();
         }
     }
@@ -597,10 +608,14 @@ public class MainActivity extends Activity {
             keyPanelController.onPageSwitch();
         }
         expireIdleSessions();
+        ServerPage page = profileWebViews.get(profile.id);
+        boolean sameProfile = profile.id.equals(selectedProfileId);
+        if (!sameProfile || page == null || forceReload) {
+            resetPageLoading();
+        }
         String previousId = selectedProfileId;
         WebView previousActive = activeWebView;
         String targetUrl = TextUtils.isEmpty(initialUrl) ? profile.url : initialUrl;
-        ServerPage page = profileWebViews.get(profile.id);
         if (page == null) {
             page = createPage(profile);
             profileWebViews.put(profile.id, page);
@@ -762,6 +777,7 @@ public class MainActivity extends Activity {
                         ((PageScrollHost) page.root).resetForNewPage();
                     }
                 }
+                handlePageLoadStarted(view);
             }
 
             @Override
@@ -783,6 +799,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
+                handlePageLoadFinished(view);
             }
 
             @Override
@@ -797,11 +814,18 @@ public class MainActivity extends Activity {
                                     R.string.load_failed,
                                     String.valueOf(error.getDescription())),
                             Toast.LENGTH_LONG).show();
+                    handlePageLoadFinished(view);
                 }
             }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                super.onProgressChanged(view, newProgress);
+                handlePageLoadProgress(view, newProgress);
+            }
+
             @Override
             public boolean onJsAlert(
                     WebView view, String url, String message, final JsResult result) {
@@ -1340,6 +1364,73 @@ public class MainActivity extends Activity {
         showProfile(selected, true);
     }
 
+    private void resetPageLoading() {
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        pageLoadingState.reset();
+        if (pageLoadingOverlay != null) {
+            pageLoadingOverlay.hideImmediately();
+        }
+    }
+
+    private void handlePageLoadStarted(WebView view) {
+        if (view != activeWebView || pageLoadingOverlay == null) {
+            return;
+        }
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        pageLoadingState.pageStarted(SystemClock.elapsedRealtime());
+        pageLoadingOverlay.showLoading(pageLoadingState.progress());
+    }
+
+    private void handlePageLoadProgress(WebView view, int percent) {
+        if (view != activeWebView || pageLoadingOverlay == null) {
+            return;
+        }
+        if (!pageLoadingState.progress(percent, SystemClock.elapsedRealtime())) {
+            return;
+        }
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        pageLoadingOverlay.showLoading(pageLoadingState.progress());
+        if (!pageLoadingState.isLoading()) {
+            schedulePageLoadingFade();
+        }
+    }
+
+    private void handlePageLoadFinished(WebView view) {
+        if (view != activeWebView || pageLoadingOverlay == null) {
+            return;
+        }
+        if (!pageLoadingState.pageFinished()) {
+            return;
+        }
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        pageLoadingOverlay.setProgress(pageLoadingState.progress());
+        schedulePageLoadingFade();
+    }
+
+    private void schedulePageLoadingFade() {
+        long delay = pageLoadingState.millisUntilFade(SystemClock.elapsedRealtime());
+        if (delay < 0L) {
+            return;
+        }
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        if (delay == 0L) {
+            fadeOutPageLoading();
+        } else {
+            pageLoadingHandler.postDelayed(pageLoadingFadeRunnable, delay);
+        }
+    }
+
+    private void fadeOutPageLoading() {
+        pageLoadingHandler.removeCallbacks(pageLoadingFadeRunnable);
+        if (pageLoadingState.isLoading() || !pageLoadingState.isVisible()) {
+            return;
+        }
+        pageLoadingState.hide();
+        if (pageLoadingOverlay != null) {
+            pageLoadingOverlay.fadeOut();
+        }
+    }
+
     private void loadServerProfiles() {
         profiles.clear();
         String rawProfiles = prefs.getString(KEY_SERVER_PROFILES, "");
@@ -1473,6 +1564,7 @@ public class MainActivity extends Activity {
             selectedProfileId = profiles.isEmpty() ? "" : profiles.get(0).id;
             if (profiles.isEmpty()) {
                 activeWebView = null;
+                resetPageLoading();
                 updateServerSelector();
             } else {
                 showProfile(profiles.get(0), false);
@@ -2823,6 +2915,7 @@ public class MainActivity extends Activity {
             showProfile(selected, true);
         } else {
             activeWebView = null;
+            resetPageLoading();
             updateServerSelector();
             refreshKeyPanelAvailability();
         }
@@ -3381,6 +3474,10 @@ public class MainActivity extends Activity {
         }
         for (String downloadId : new ArrayList<>(pageDownloads.keySet())) {
             closePageDownload(downloadId, true);
+        }
+        pageLoadingHandler.removeCallbacksAndMessages(null);
+        if (pageLoadingOverlay != null) {
+            pageLoadingOverlay.hideImmediately();
         }
         idleHandler.removeCallbacksAndMessages(null);
         List<String> profileIds = new ArrayList<>(profileWebViews.keySet());

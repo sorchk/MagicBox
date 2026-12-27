@@ -124,6 +124,13 @@
             android:layout_height="match_parent"
             android:background="?attr/mbColorSurface" />
 
+        <com.magicbox.webview.PageLoadingOverlay
+            android:id="@+id/pageLoadingOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <com.magicbox.webview.KeyPanelOverlay
             android:id="@+id/keyPanelOverlay"
             android:layout_width="match_parent"
