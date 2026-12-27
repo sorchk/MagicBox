@@ -10,13 +10,15 @@ import java.util.Set;
 public final class KeyPanelSettings {
     public static final int MIN_COLUMNS = 4;
     public static final int MAX_COLUMNS = 10;
-    public static final int DEFAULT_COLUMNS = 10;
     public static final int MIN_ROWS = 1;
     public static final int MAX_ROWS = 4;
-    public static final int DEFAULT_ROWS = 1;
     public static final int MIN_OPACITY = 0;
     public static final int MAX_OPACITY = 100;
     public static final int DEFAULT_OPACITY = 0;
+
+    // Per-group defaults: function 8x2, symbols 10x4, F1-F12 6x2.
+    private static final int[] DEFAULT_COLUMNS = {8, 10, 6};
+    private static final int[] DEFAULT_ROWS = {2, 4, 2};
 
     private static final List<List<String>> DEFAULT_ORDERS = buildDefaultOrders();
 
@@ -38,11 +40,19 @@ public final class KeyPanelSettings {
     }
 
     public static KeyPanelSettings defaults() {
-        int[] columns = new int[KeyPanelCatalog.GROUP_COUNT];
-        int[] rows = new int[KeyPanelCatalog.GROUP_COUNT];
-        Arrays.fill(columns, DEFAULT_COLUMNS);
-        Arrays.fill(rows, DEFAULT_ROWS);
+        int[] columns = DEFAULT_COLUMNS.clone();
+        int[] rows = DEFAULT_ROWS.clone();
         return new KeyPanelSettings(columns, rows, DEFAULT_OPACITY, DEFAULT_ORDERS);
+    }
+
+    public static int defaultColumns(int group) {
+        checkGroup(group);
+        return DEFAULT_COLUMNS[group];
+    }
+
+    public static int defaultRows(int group) {
+        checkGroup(group);
+        return DEFAULT_ROWS[group];
     }
 
     public static KeyPanelSettings from(
@@ -60,9 +70,9 @@ public final class KeyPanelSettings {
         int[] normalizedRows = new int[KeyPanelCatalog.GROUP_COUNT];
         for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
             normalizedColumns[group] = clampColumns(
-                    group < columns.length ? columns[group] : DEFAULT_COLUMNS);
+                    group < columns.length ? columns[group] : DEFAULT_COLUMNS[group]);
             normalizedRows[group] = clampRows(
-                    group < rows.length ? rows[group] : DEFAULT_ROWS);
+                    group < rows.length ? rows[group] : DEFAULT_ROWS[group]);
         }
         List<List<String>> normalizedOrders = new ArrayList<>(KeyPanelCatalog.GROUP_COUNT);
         for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
@@ -191,13 +201,21 @@ public final class KeyPanelSettings {
 
     private static List<List<String>> buildDefaultOrders() {
         List<List<String>> orders = new ArrayList<>(KeyPanelCatalog.GROUP_COUNT);
-        for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
-            List<String> ids = new ArrayList<>();
-            for (KeyPanelCatalog.Key key : KeyPanelCatalog.groupKeys(group)) {
-                ids.add(key.id);
-            }
-            orders.add(Collections.unmodifiableList(ids));
+        orders.add(Collections.unmodifiableList(Arrays.asList(
+                "ctrl", "alt", "left", "up", "down", "right", "tab", "esc",
+                "shift", "cmd", "home", "pgup", "pgdn", "end", "insert", "del",
+                "enter", "cm", "backspace", "space")));
+        orders.add(Collections.unmodifiableList(Arrays.asList(
+                "sym_/", "sym_:", "sym_.", "sym_,", "sym_;", "sym_|", "sym__",
+                "sym_\"", "sym_'", "sym_`", "sym_~", "sym_!", "sym_@", "sym_#",
+                "sym_$", "sym_%", "sym_^", "sym_&", "sym_*", "sym_?", "sym_(",
+                "sym_)", "sym_[", "sym_]", "sym_{", "sym_}", "sym_<", "sym_>",
+                "sym_+", "sym_-", "sym_=", "sym_\\")));
+        List<String> fkeys = new ArrayList<>();
+        for (KeyPanelCatalog.Key key : KeyPanelCatalog.groupKeys(KeyPanelCatalog.GROUP_FUNCTION_KEYS)) {
+            fkeys.add(key.id);
         }
+        orders.add(Collections.unmodifiableList(fkeys));
         return Collections.unmodifiableList(orders);
     }
 

@@ -16,6 +16,7 @@ public class BackupConfigCheck {
         prefs.put("theme_mode", "dark");
         prefs.put("key_panel_opacity", 80);
         prefs.put("key_panel_handle_center_dp", 240);
+        prefs.put("server_group_emojis", "{\"工作\":\"😀\"}");
         prefs.put("password_hash", "secret");
         prefs.put("fingerprint_enabled", true);
         prefs.put("unknown", "x");
@@ -29,6 +30,7 @@ public class BackupConfigCheck {
         check(!savedPrefs.has("password_hash"), "app lock string key excluded");
         check(!savedPrefs.has("fingerprint_enabled"), "app lock bool key excluded");
         check(!savedPrefs.has("unknown"), "unknown key excluded");
+        check(!savedPrefs.has("server_group_emojis"), "group emoji key excluded");
 
         Map<String, Object> parsed = BackupConfig.parseBackup(text);
         check(parsed.get("server_profiles").equals(prefs.get("server_profiles")), "roundtrip profiles");
@@ -37,6 +39,8 @@ public class BackupConfigCheck {
         check(parsed.get("key_panel_opacity").equals(80), "roundtrip int");
         check(parsed.get("key_panel_handle_center_dp").equals(240), "roundtrip handle");
         check(BackupConfig.whitelistKeys().size() == 14, "whitelist size");
+        check(!BackupConfig.whitelistKeys().contains("server_group_emojis"),
+                "whitelist group emojis");
         check(BackupConfig.whitelistKeys().contains("key_panel_columns_2"), "whitelist columns 2");
         check(BackupConfig.whitelistKeys().contains("key_panel_rows_2"), "whitelist rows 2");
         check(BackupConfig.whitelistKeys().contains("key_panel_order_2"), "whitelist order 2");
@@ -59,6 +63,16 @@ public class BackupConfigCheck {
         expectReject("{\"format\":\"magicbox-backup\",\"version\":1,\"preferences\":{\"key_panel_opacity\":99999999999}}", "opacity out of int");
         expectReject("{\"format\":\"magicbox-backup\",\"version\":1,\"preferences\":{\"server_profiles\":\"not json\"}}", "profiles non json");
         expectReject("{\"format\":\"magicbox-backup\",\"version\":1,\"preferences\":{\"server_profiles\":{}}}", "profiles non array");
+        Map<String, Object> legacyBackup = BackupConfig.parseBackup(
+                "{\"format\":\"magicbox-backup\",\"version\":1,\"preferences\":{"
+                        + "\"server_group_emojis\":\"{\\\"工作\\\":\\\"😀\\\"}\","
+                        + "\"theme_mode\":\"dark\"}}");
+        check(!legacyBackup.containsKey("server_group_emojis"), "legacy emoji key ignored");
+        check("dark".equals(legacyBackup.get("theme_mode")), "legacy backup keeps other prefs");
+        Map<String, Object> invalidLegacyBackup = BackupConfig.parseBackup(
+                "{\"format\":\"magicbox-backup\",\"version\":1,\"preferences\":{"
+                        + "\"server_group_emojis\":\"not json\"}}");
+        check(invalidLegacyBackup.isEmpty(), "legacy invalid emoji key ignored");
 
         Map<String, Object> emptyProfiles = new LinkedHashMap<>();
         emptyProfiles.put("server_profiles", "[]");

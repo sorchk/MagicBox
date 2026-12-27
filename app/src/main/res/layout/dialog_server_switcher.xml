@@ -1,43 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/switcherRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_sheet"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="@android:color/transparent">
 
-    <EditText
-        android:id="@+id/switcherSearchInput"
-        style="@style/MagicBoxInput"
+    <LinearLayout
+        android:id="@+id/switcherSheet"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:hint="@string/server_center_search_hint"
-        android:imeOptions="actionSearch"
-        android:inputType="text" />
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_sheet"
+        android:clickable="true"
+        android:orientation="vertical"
+        android:padding="16dp">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/switcherList"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:fadeScrollbars="false"
-        android:overScrollMode="never"
-        android:scrollbars="vertical" />
+        <EditText
+            android:id="@+id/switcherSearchInput"
+            style="@style/MagicBoxInput"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:hint="@string/server_center_search_hint"
+            android:imeOptions="actionSearch"
+            android:inputType="text" />
 
-    <TextView
-        android:id="@+id/switcherEmptyView"
-        style="@style/MagicBoxEmptyState"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:visibility="gone" />
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-    <Button
-        android:id="@+id/manageAllServersButton"
-        style="@style/MagicBoxButtonSecondary"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="10dp" />
-</LinearLayout>
+            <LinearLayout
+                android:id="@+id/switcherFilterBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/switcherList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fadeScrollbars="false"
+            android:overScrollMode="never"
+            android:scrollbars="vertical" />
+
+        <TextView
+            android:id="@+id/switcherEmptyView"
+            style="@style/MagicBoxEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/closeSwitcherButton"
+                style="@style/MagicBoxButtonSecondary"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/server_close" />
+
+            <Space
+                android:layout_width="8dp"
+                android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/manageAllServersButton"
+                style="@style/MagicBoxButtonPrimary"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="@string/server_quick_manage" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

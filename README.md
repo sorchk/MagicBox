@@ -14,16 +14,25 @@ removed. It has no Netcatty runtime dependency.
 - Stores multiple named web addresses and loads the selected one in a
   full-screen WebView. The top bar shows the current name and URL; tap it to
   open a keyboard-first quick switcher with search (Enter opens the first
-  match). Its empty-search view is a two-column card grid grouped into common,
-  recent, favorites, each group and ungrouped sections; a card shows only the
-  service name and its group tag, and the current service is outlined in blue.
-  Each section lists every matching service on its own, so a service can appear
-  in several sections. "Manage all services" opens a full-screen service center
+  match). Below the search box is a horizontal filter bar (all / favorites /
+  common / recent / each group / ungrouped) that switches the list; the list
+  stays a two-column card grid, a card shows only the service name and its
+  group tags, and the current service is outlined in blue. Searching keeps
+  favorites first and respects the selected filter.
+  "Manage all services" opens a full-screen service center
   with search, filters (all / favorites / common / recent / groups), star
   favorites, group editing, drag reordering (only in All with an empty search),
-  and add/edit/delete. Each saved service also stores its favorite flag, group,
-  last opened time and open count; old saved data loads with defaults. A kept
-  server's row in the center shows its keep time and, when hidden, idle time.
+  and add/edit/delete. The service currently selected in the center is marked
+  with a blue border while keeping its current badge. Each saved service can
+  belong to several groups at once: the edit dialog selects groups with
+  auto-wrapping plain-text tags (click a tag to select it, click again to
+  deselect), a service appears under every group it belongs to, and searching
+  matches any of its group names. Group emoji are no longer displayed or stored;
+  old backups containing the legacy `server_group_emojis` field still import
+  with that field ignored. Each saved service also stores its favorite flag,
+  groups, last opened time and open count; old single-group saved data loads as
+  one group with defaults. A kept server's row in the center shows its keep
+  time and, when hidden, idle time.
 - Each saved server has a **会话保持** (session keep) option in the add/edit
   dialog. When enabled, that server keeps its own WebView alive while you
   switch to another server, so switching back restores the page without
@@ -59,11 +68,31 @@ removed. It has no Netcatty runtime dependency.
   bridge and saved the same way.
 - Provides a floating key panel opened from the right edge of the page: three
   swipeable groups (function, symbol, `F1`–`F12`) with configurable columns,
-  rows, panel opacity and per-group key order. Common keys such as Shift, Cmd,
-  Enter, Backspace, Space, CM, Home and End use icons instead of text, and a
-  slim accent grip on the panel's left edge closes the panel by dragging right.
+  rows, panel opacity and per-group key order. Key caps follow the input-method
+  keyboard style: rounded white keys on a light grey panel (dark colours in the
+  dark theme), bold 11sp centred labels, centred icons and a compact 36dp row
+  height with 4dp gaps between rows and equal left/right margins that keep the
+  keys centred. Common keys such as Shift, Cmd, Enter, Backspace, Space, CM,
+  Home and End use icons instead of text, and a slim accent grip on the panel's
+  left and right edges closes the panel with a tap (dragging the left grip right
+  or the right grip left also closes it, while dragging either grip up or down
+  moves the panel vertically and remembers its position). Per-group key order
+  is edited in a grid that mirrors the configured column count: long press a key
+  and drag it to another cell, and each move is saved immediately. The
+  right-edge handle that opens the panel is 6dp wide with a 40dp touch area.
 - Adds `MagicBoxShell/1.0` to the WebView user agent so a web app can detect the
   shell if it needs to.
+- Each saved server has a **信任自签名证书** (trust self-signed certificates)
+  switch in the add/edit dialog, off by default. When enabled, that server's
+  WebView accepts self-signed or otherwise untrusted server certificates;
+  other saved servers keep normal certificate validation.
+- Supports HTTP Basic authentication: when a server challenges with Basic auth,
+  MagicBox shows a login dialog with username and password fields and a
+  **记住密码** (remember password) checkbox (checked by default). Remembered
+  credentials are matched by site address (scheme, host and port) and realm,
+  used automatically on later visits, and removed with a retry prompt if the
+  server rejects them. Credentials are kept in private app storage and are not
+  included in backup exports.
 
 ## Requirements
 
@@ -102,7 +131,9 @@ is required when building outside Android Studio.
 3. Tap the top-bar server selector. With no saved service it opens the
    add-service dialog; enter a name and the address (for example
    `http://192.168.1.10:8080`), then save to connect. Add more addresses later
-   from the same selector’s quick switcher or **管理全部服务**.
+   from the same selector’s quick switcher (tap **管理服务**). The quick
+   switcher shows up to five rows (ten services) at a time, scrolls vertically
+   when there are more, and can be closed with **关闭**.
 4. Sign in to the web app if it requires authentication, and press Home to test
    background keepalive.
 
@@ -112,8 +143,11 @@ plain HTTP; prefer HTTPS for any public network.
 
 ## Passwords, OTP and passkeys
 
-MagicBox does not store passwords or OTP secrets itself. Use the Bitwarden
-Android app for all of them:
+MagicBox does not store website passwords or OTP secrets itself. The only
+exception is HTTP Basic authentication: if you check **记住密码** in the
+built-in HTTP Basic login dialog, those credentials are saved in private app
+storage (not included in backups). For all other passwords, OTP secrets and
+passkeys, use the Bitwarden Android app:
 
 - **Passwords**: in Android Settings, set Bitwarden as the system autofill
   service (in Bitwarden: Settings → Autofill → Autofill services). In

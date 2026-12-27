@@ -16,18 +16,6 @@ final class ServerCatalog {
         UNGROUPED
     }
 
-    static final class QuickSection {
-        final Filter filter;
-        final String group;
-        final List<ServerProfile> items;
-
-        QuickSection(Filter filter, String group, List<ServerProfile> items) {
-            this.filter = filter;
-            this.group = group;
-            this.items = items;
-        }
-    }
-
     private ServerCatalog() {
     }
 
@@ -89,21 +77,38 @@ final class ServerCatalog {
             if (profile == null) {
                 continue;
             }
-            String group = cleanGroup(profile.group);
-            if (!group.isEmpty() && !result.contains(group)) {
-                result.add(group);
+            for (String raw : profile.groups) {
+                String group = cleanGroup(raw);
+                if (!group.isEmpty() && !result.contains(group)) {
+                    result.add(group);
+                }
             }
         }
         return result;
     }
 
     static boolean hasGroup(List<ServerProfile> profiles, String groupName) {
-        String target = cleanGroup(groupName);
-        if (target.isEmpty() || profiles == null) {
+        if (profiles == null || cleanGroup(groupName).isEmpty()) {
             return false;
         }
         for (ServerProfile profile : profiles) {
-            if (profile != null && target.equals(cleanGroup(profile.group))) {
+            if (containsGroup(profile, groupName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsGroup(ServerProfile profile, String groupName) {
+        if (profile == null) {
+            return false;
+        }
+        String target = cleanGroup(groupName);
+        if (target.isEmpty()) {
+            return false;
+        }
+        for (String raw : profile.groups) {
+            if (target.equals(cleanGroup(raw))) {
                 return true;
             }
         }
@@ -115,7 +120,7 @@ final class ServerCatalog {
             return false;
         }
         for (ServerProfile profile : profiles) {
-            if (profile != null && !cleanGroup(profile.group).isEmpty()) {
+            if (profile != null && hasAnyGroup(profile)) {
                 return true;
             }
         }
@@ -127,7 +132,7 @@ final class ServerCatalog {
             return false;
         }
         for (ServerProfile profile : profiles) {
-            if (profile != null && cleanGroup(profile.group).isEmpty()) {
+            if (profile != null && !hasAnyGroup(profile)) {
                 return true;
             }
         }
@@ -199,9 +204,9 @@ final class ServerCatalog {
             case RECENT:
                 return profile.lastOpenedAt > 0;
             case GROUP:
-                return !groupName.isEmpty() && groupName.equals(cleanGroup(profile.group));
+                return containsGroup(profile, groupName);
             case UNGROUPED:
-                return cleanGroup(profile.group).isEmpty();
+                return !hasAnyGroup(profile);
             case ALL:
             default:
                 return true;
@@ -218,34 +223,25 @@ final class ServerCatalog {
         if (contains(profile.url, keyword)) {
             return true;
         }
-        return contains(cleanGroup(profile.group), keyword);
+        for (String raw : profile.groups) {
+            if (contains(cleanGroup(raw), keyword)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAnyGroup(ServerProfile profile) {
+        for (String raw : profile.groups) {
+            if (!cleanGroup(raw).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean contains(String value, String keyword) {
         return value != null && value.toLowerCase(Locale.ROOT).contains(keyword);
-    }
-
-    static List<QuickSection> quickSections(List<ServerProfile> profiles) {
-        List<QuickSection> sections = new ArrayList<>();
-        addQuickSection(sections, profiles, Filter.COMMON, "");
-        addQuickSection(sections, profiles, Filter.RECENT, "");
-        addQuickSection(sections, profiles, Filter.FAVORITES, "");
-        for (String group : groups(profiles)) {
-            addQuickSection(sections, profiles, Filter.GROUP, group);
-        }
-        addQuickSection(sections, profiles, Filter.UNGROUPED, "");
-        return sections;
-    }
-
-    private static void addQuickSection(
-            List<QuickSection> sections,
-            List<ServerProfile> profiles,
-            Filter filter,
-            String groupName) {
-        List<ServerProfile> items = filter(profiles, "", filter, groupName);
-        if (!items.isEmpty()) {
-            sections.add(new QuickSection(filter, cleanGroup(groupName), items));
-        }
     }
 
     static List<ServerProfile> quickSearch(List<ServerProfile> profiles, String query) {

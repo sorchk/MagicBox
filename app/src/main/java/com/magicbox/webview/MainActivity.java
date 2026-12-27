@@ -11,12 +11,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.fingerprint.FingerprintManager;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -27,6 +29,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -46,6 +49,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
+import android.webkit.HttpAuthHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.JavascriptInterface;
@@ -53,6 +57,7 @@ import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -63,6 +68,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.SeekBar;
@@ -84,8 +90,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -133,6 +141,36 @@ public class MainActivity extends Activity {
         void onCancel();
     }
 
+    private static final class PendingHttpAuthRequest {
+        final ServerProfile profile;
+        final HttpAuthHandler handler;
+        final String origin;
+        final String displayOrigin;
+        final String realm;
+        final String key;
+        final String prefilledUsername;
+        final boolean passwordError;
+
+        PendingHttpAuthRequest(
+                ServerProfile profile,
+                HttpAuthHandler handler,
+                String origin,
+                String displayOrigin,
+                String realm,
+                String key,
+                String prefilledUsername,
+                boolean passwordError) {
+            this.profile = profile;
+            this.handler = handler;
+            this.origin = origin;
+            this.displayOrigin = displayOrigin;
+            this.realm = realm;
+            this.key = key;
+            this.prefilledUsername = prefilledUsername;
+            this.passwordError = passwordError;
+        }
+    }
+
     private static final class ServerPage {
         final WebView webView;
         final View root;
@@ -177,6 +215,11 @@ public class MainActivity extends Activity {
     private boolean appLocked;
     private long appPausedAt;
     private final List<Dialog> activeDialogs = new ArrayList<>();
+    private final Map<String, String> pendingHttpAuthKeys = new HashMap<>();
+    private final Map<String, String> pendingHttpAuthUsernames = new HashMap<>();
+    private final ArrayDeque<PendingHttpAuthRequest> pendingHttpAuthRequests =
+            new ArrayDeque<>();
+    private Dialog activeHttpAuthDialog;
     private final Handler fingerprintHandler = new Handler(Looper.getMainLooper());
     private int fingerprintGeneration;
     private boolean fingerprintInFlight;
@@ -776,6 +819,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                clearPendingHttpAuthState(profile.id);
                 injectAutofillGuard(view);
                 injectDownloadHook(view);
                 if (!pageScriptRegisteredFinal) {
@@ -802,6 +846,22 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                     handlePageLoadFinished(view);
                 }
+            }
+
+            @Override
+            public void onReceivedSslError(
+                    WebView view, SslErrorHandler handler, SslError error) {
+                if (profile.trustSelfSigned) {
+                    handler.proceed();
+                } else {
+                    handler.cancel();
+                }
+            }
+
+            @Override
+            public void onReceivedHttpAuthRequest(
+                    WebView view, HttpAuthHandler handler, String host, String realm) {
+                handleHttpAuthRequest(profile, view, handler, host, realm);
             }
         });
 
@@ -1423,6 +1483,10 @@ public class MainActivity extends Activity {
 
     private void loadServerProfiles() {
         profiles.clear();
+        String legacyGroupEmojisKey = "server_group_emojis";
+        if (prefs.contains(legacyGroupEmojisKey)) {
+            prefs.edit().remove(legacyGroupEmojisKey).apply();
+        }
         String rawProfiles = prefs.getString(KEY_SERVER_PROFILES, "");
         if (!TextUtils.isEmpty(rawProfiles)) {
             try {
@@ -1456,7 +1520,9 @@ public class MainActivity extends Activity {
                             timeoutMinutes,
                             PageScrollMode.normalize(item.optString("pageScrollMode", "")));
                     profile.favorite = item.optBoolean("favorite", false);
-                    profile.group = ServerCatalog.cleanGroup(item.optString("group", ""));
+                    profile.trustSelfSigned = ServerProfile.readTrustSelfSigned(item);
+                    profile.groups.clear();
+                    profile.groups.addAll(ServerGroupStore.readGroups(item));
                     profile.lastOpenedAt = Math.max(0L, item.optLong("lastOpenedAt", 0L));
                     profile.openCount = Math.max(0, item.optInt("openCount", 0));
                     profiles.add(profile);
@@ -1507,8 +1573,9 @@ public class MainActivity extends Activity {
                         "keepSessionTimeoutMinutes",
                         SessionTimeoutPolicy.normalize(profile.keepSessionTimeoutMinutes));
                 item.put("pageScrollMode", PageScrollMode.keyOf(profile.pageScrollMode));
+                ServerProfile.writeTrustSelfSigned(item, profile.trustSelfSigned);
                 item.put("favorite", profile.favorite);
-                item.put("group", ServerCatalog.cleanGroup(profile.group));
+                ServerGroupStore.writeGroups(item, profile.groups);
                 item.put("lastOpenedAt", profile.lastOpenedAt);
                 item.put("openCount", profile.openCount);
                 array.put(item);
@@ -1662,21 +1729,22 @@ public class MainActivity extends Activity {
 
     private void showQuickSwitcherDialog() {
         final Dialog dialog = createQuickSwitcherDialog(R.layout.dialog_server_switcher);
+        View root = dialog.findViewById(R.id.switcherRoot);
+        LinearLayout sheet = dialog.findViewById(R.id.switcherSheet);
         EditText searchInput = dialog.findViewById(R.id.switcherSearchInput);
         RecyclerView list = dialog.findViewById(R.id.switcherList);
         TextView empty = dialog.findViewById(R.id.switcherEmptyView);
+        LinearLayout filterBar = dialog.findViewById(R.id.switcherFilterBar);
         Button manageAllButton = dialog.findViewById(R.id.manageAllServersButton);
+        Button closeButton = dialog.findViewById(R.id.closeSwitcherButton);
 
-        final QuickSwitchAdapter adapter = new QuickSwitchAdapter(dialog, list, empty);
-        GridLayoutManager layoutManager = new GridLayoutManager(this, 2);
-        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override
-            public int getSpanSize(int position) {
-                return adapter.getItemViewType(position) == QuickSwitchAdapter.TYPE_HEADER ? 2 : 1;
-            }
-        });
-        list.setLayoutManager(layoutManager);
+        final QuickSwitchAdapter adapter = new QuickSwitchAdapter(dialog, list, empty, filterBar);
+        final int[] cardRowHeight = {0};
+        final Runnable relayout = () -> updateQuickSwitcherListHeight(
+                root, sheet, list, adapter.getItemCount(), cardRowHeight);
+        list.setLayoutManager(new GridLayoutManager(this, ServerSwitcherLayout.COLUMNS));
         list.setAdapter(adapter);
+        adapter.setOnContentChanged(relayout);
         adapter.setQuery("");
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -1709,10 +1777,20 @@ public class MainActivity extends Activity {
             }
             return false;
         });
-        manageAllButton.setText(getString(R.string.server_quick_manage, profiles.size()));
+        closeButton.setOnClickListener(view -> dialog.dismiss());
         manageAllButton.setOnClickListener(view -> {
             dialog.dismiss();
             showServerCenterDialog();
+        });
+        root.setOnClickListener(view -> dialog.dismiss());
+        root.addOnLayoutChangeListener((v, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) {
+                cardRowHeight[0] = 0;
+            }
+            if (bottom - top != oldBottom - oldTop) {
+                relayout.run();
+            }
         });
         dialog.show();
         searchInput.requestFocus();
@@ -1723,6 +1801,78 @@ public class MainActivity extends Activity {
                 imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
             }
         });
+    }
+
+    private void updateQuickSwitcherListHeight(
+            View root, LinearLayout sheet, RecyclerView list, int itemCount, int[] rowHeightCache) {
+        int rootHeight = root.getHeight();
+        if (rootHeight <= 0) {
+            return;
+        }
+        if (rowHeightCache[0] <= 0) {
+            rowHeightCache[0] = measureSwitcherCardRowHeight(list);
+        }
+        int chrome = quickSwitcherChromeHeight(sheet, list);
+        int available = Math.max(0, rootHeight - dp(16) - chrome);
+        int preferred = ServerSwitcherLayout.preferredListHeight(
+                itemCount,
+                ServerSwitcherLayout.COLUMNS,
+                ServerSwitcherLayout.MAX_ROWS,
+                rowHeightCache[0]);
+        int height = ServerSwitcherLayout.fitListHeight(preferred, available);
+        ViewGroup.LayoutParams params = list.getLayoutParams();
+        if (params.height != height) {
+            params.height = height;
+            list.setLayoutParams(params);
+        }
+    }
+
+    private int measureSwitcherCardRowHeight(RecyclerView listView) {
+        View card = LayoutInflater.from(this).inflate(
+                R.layout.item_server_switcher_card, listView, false);
+        int width = listView.getWidth();
+        if (width <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels - dp(32);
+        }
+        int columnWidth = Math.max(1, width / ServerSwitcherLayout.COLUMNS);
+        card.measure(
+                View.MeasureSpec.makeMeasureSpec(columnWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = card.getMeasuredHeight();
+        ViewGroup.LayoutParams params = card.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+            height += margins.topMargin + margins.bottomMargin;
+        }
+        return height;
+    }
+
+    private int quickSwitcherChromeHeight(LinearLayout sheet, RecyclerView list) {
+        int total = sheet.getPaddingTop() + sheet.getPaddingBottom();
+        for (int i = 0; i < sheet.getChildCount(); i++) {
+            View child = sheet.getChildAt(i);
+            if (child.getVisibility() == View.GONE) {
+                continue;
+            }
+            if (child == list) {
+                ViewGroup.LayoutParams params = child.getLayoutParams();
+                if (params instanceof ViewGroup.MarginLayoutParams) {
+                    total += ((ViewGroup.MarginLayoutParams) params).topMargin;
+                }
+                continue;
+            }
+            int height = child.getMeasuredHeight();
+            if (height <= 0) {
+                height = child.getHeight();
+            }
+            ViewGroup.LayoutParams params = child.getLayoutParams();
+            if (params instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+                height += margins.topMargin + margins.bottomMargin;
+            }
+            total += height;
+        }
+        return total;
     }
 
     private final class ServerCenterAdapter
@@ -1874,39 +2024,7 @@ public class MainActivity extends Activity {
         }
 
         private void renderFilterChips() {
-            filterBar.removeAllViews();
-            final ServerCatalog.Filter[] fixedFilters = {
-                ServerCatalog.Filter.ALL,
-                ServerCatalog.Filter.FAVORITES,
-                ServerCatalog.Filter.COMMON,
-                ServerCatalog.Filter.RECENT
-            };
-            final int[] fixedLabels = {
-                R.string.server_filter_all,
-                R.string.server_filter_favorites,
-                R.string.server_filter_common,
-                R.string.server_filter_recent
-            };
-            for (int index = 0; index < fixedFilters.length; index += 1) {
-                final ServerCatalog.Filter chipFilter = fixedFilters[index];
-                createFilterChip(
-                        getString(fixedLabels[index]),
-                        filter == chipFilter,
-                        () -> setFilter(chipFilter, ""));
-            }
-            for (String group : ServerCatalog.groups(profiles)) {
-                final String label = group;
-                createFilterChip(
-                        label,
-                        filter == ServerCatalog.Filter.GROUP && groupName.equals(label),
-                        () -> setFilter(ServerCatalog.Filter.GROUP, label));
-            }
-            if (ServerCatalog.showsUngroupedFilter(profiles)) {
-                createFilterChip(
-                        getString(R.string.server_ungrouped),
-                        filter == ServerCatalog.Filter.UNGROUPED,
-                        () -> setFilter(ServerCatalog.Filter.UNGROUPED, ""));
-            }
+            renderServerFilterChips(filterBar, filter, groupName, this::setFilter);
         }
 
         private void updateSubtitle() {
@@ -1937,25 +2055,6 @@ public class MainActivity extends Activity {
             }
             emptyView.setVisibility(View.GONE);
             listView.setVisibility(View.VISIBLE);
-        }
-
-        private TextView createFilterChip(
-                CharSequence label, boolean selected, Runnable onClick) {
-            TextView chip = new TextView(
-                    MainActivity.this, null, 0, R.style.MagicBoxFilterChip);
-            chip.setText(label);
-            chip.setBackgroundResource(
-                    selected ? R.drawable.bg_filter_chip_selected : R.drawable.bg_filter_chip);
-            chip.setTextColor(resolveThemeColor(
-                    selected ? R.attr.mbColorAccent : R.attr.mbColorTextSecondary));
-            chip.setClickable(true);
-            chip.setFocusable(true);
-            chip.setOnClickListener(view -> onClick.run());
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
-            params.setMarginEnd(dp(8));
-            filterBar.addView(chip, params);
-            return chip;
         }
 
         @Override
@@ -1989,6 +2088,7 @@ public class MainActivity extends Activity {
             private final TextView nameView;
             private final TextView currentBadge;
             private final TextView urlView;
+            private final TextView groupView;
             private final TextView starButton;
             private final TextView editButton;
 
@@ -1997,6 +2097,7 @@ public class MainActivity extends Activity {
                 nameView = row.findViewById(R.id.centerRowName);
                 currentBadge = row.findViewById(R.id.centerRowCurrent);
                 urlView = row.findViewById(R.id.centerRowUrl);
+                groupView = row.findViewById(R.id.centerRowGroup);
                 starButton = row.findViewById(R.id.centerRowStar);
                 editButton = row.findViewById(R.id.centerRowEdit);
             }
@@ -2004,6 +2105,15 @@ public class MainActivity extends Activity {
             void bind(final ServerProfile profile) {
                 nameView.setText(profile.name);
                 urlView.setText(ServerCatalog.displayUrl(profile.url));
+                String groupLabel = TextUtils.join(
+                        " · ", ServerGroupStore.normalizeGroups(profile.groups));
+                groupView.setText(groupLabel.isEmpty()
+                        ? getString(R.string.server_ungrouped)
+                        : groupLabel);
+                itemView.setBackgroundResource(
+                        profile.id.equals(selectedProfileId)
+                                ? R.drawable.bg_server_card_current
+                                : R.drawable.bg_server_row);
                 currentBadge.setVisibility(
                         profile.id.equals(selectedProfileId) ? View.VISIBLE : View.GONE);
                 starButton.setText(profile.favorite
@@ -2114,81 +2224,158 @@ public class MainActivity extends Activity {
                 };
     }
 
-    private final class QuickSwitchAdapter
-            extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-        static final int TYPE_HEADER = 0;
-        static final int TYPE_SERVICE = 1;
+    private interface ServerFilterListener {
+        void onFilterSelected(ServerCatalog.Filter filter, String groupName);
+    }
 
+    private void renderServerFilterChips(
+            LinearLayout bar,
+            ServerCatalog.Filter activeFilter,
+            String activeGroup,
+            ServerFilterListener listener) {
+        bar.removeAllViews();
+        final ServerCatalog.Filter[] fixedFilters = {
+            ServerCatalog.Filter.ALL,
+            ServerCatalog.Filter.FAVORITES,
+            ServerCatalog.Filter.COMMON,
+            ServerCatalog.Filter.RECENT
+        };
+        final int[] fixedLabels = {
+            R.string.server_filter_all,
+            R.string.server_filter_favorites,
+            R.string.server_filter_common,
+            R.string.server_filter_recent
+        };
+        for (int index = 0; index < fixedFilters.length; index += 1) {
+            final ServerCatalog.Filter chipFilter = fixedFilters[index];
+            addFilterChip(
+                    bar,
+                    getString(fixedLabels[index]),
+                    activeFilter == chipFilter,
+                    () -> listener.onFilterSelected(chipFilter, ""));
+        }
+        for (String group : ServerCatalog.groups(profiles)) {
+            final String label = group;
+            addFilterChip(
+                    bar,
+                    label,
+                    activeFilter == ServerCatalog.Filter.GROUP && activeGroup.equals(label),
+                    () -> listener.onFilterSelected(ServerCatalog.Filter.GROUP, label));
+        }
+        if (ServerCatalog.showsUngroupedFilter(profiles)) {
+            addFilterChip(
+                    bar,
+                    getString(R.string.server_ungrouped),
+                    activeFilter == ServerCatalog.Filter.UNGROUPED,
+                    () -> listener.onFilterSelected(ServerCatalog.Filter.UNGROUPED, ""));
+        }
+    }
+
+    private void addFilterChip(
+            LinearLayout bar, CharSequence label, boolean selected, Runnable onClick) {
+        TextView chip = new TextView(this, null, 0, R.style.MagicBoxFilterChip);
+        chip.setText(label);
+        applyFilterChipStyle(chip, selected);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setOnClickListener(view -> onClick.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+        params.setMarginEnd(dp(8));
+        bar.addView(chip, params);
+    }
+
+    private final class QuickSwitchAdapter
+            extends RecyclerView.Adapter<QuickSwitchAdapter.ServiceViewHolder> {
         final Dialog dialog;
         final RecyclerView listView;
         final TextView emptyView;
-        final List<QuickRow> rows = new ArrayList<>();
+        final LinearLayout filterBar;
+        final List<ServerProfile> visibleProfiles = new ArrayList<>();
         String keyword = "";
+        ServerCatalog.Filter filter = ServerCatalog.Filter.ALL;
+        String groupName = "";
+        Runnable onContentChanged;
 
-        QuickSwitchAdapter(Dialog dialog, RecyclerView listView, TextView emptyView) {
+        QuickSwitchAdapter(
+                Dialog dialog, RecyclerView listView, TextView emptyView, LinearLayout filterBar) {
             this.dialog = dialog;
             this.listView = listView;
             this.emptyView = emptyView;
+            this.filterBar = filterBar;
+        }
+
+        void setOnContentChanged(Runnable runnable) {
+            onContentChanged = runnable;
         }
 
         void setQuery(String query) {
             keyword = ServerCatalog.normalizeQuery(query);
-            rebuildRows();
-            if (!rows.isEmpty()) {
+            reload();
+            scrollTop();
+        }
+
+        void setFilter(ServerCatalog.Filter newFilter, String newGroup) {
+            filter = newFilter == null ? ServerCatalog.Filter.ALL : newFilter;
+            groupName = newGroup == null ? "" : newGroup;
+            reload();
+            scrollTop();
+        }
+
+        ServerProfile firstResult() {
+            return visibleProfiles.isEmpty() ? null : visibleProfiles.get(0);
+        }
+
+        private void reload() {
+            if (filter != ServerCatalog.Filter.ALL
+                    && !ServerCatalog.isFilterAvailable(filter, groupName, profiles)) {
+                filter = ServerCatalog.Filter.ALL;
+                groupName = "";
+            }
+            visibleProfiles.clear();
+            if (keyword.isEmpty()) {
+                visibleProfiles.addAll(
+                        ServerCatalog.filter(profiles, "", filter, groupName));
+            } else {
+                // 搜索时收藏在前，再按当前分组筛选
+                visibleProfiles.addAll(ServerCatalog.filter(
+                        ServerCatalog.quickSearch(profiles, keyword), "", filter, groupName));
+            }
+            notifyDataSetChanged();
+            renderServerFilterChips(filterBar, filter, groupName, this::setFilter);
+            updateEmptyState();
+            if (onContentChanged != null) {
+                onContentChanged.run();
+            }
+        }
+
+        private void scrollTop() {
+            if (!visibleProfiles.isEmpty()) {
                 listView.scrollToPosition(0);
             }
         }
 
-        ServerProfile firstResult() {
-            for (QuickRow row : rows) {
-                if (row.type == TYPE_SERVICE && row.profile != null) {
-                    return row.profile;
-                }
-            }
-            return null;
-        }
-
-        private void rebuildRows() {
-            rows.clear();
-            if (keyword.isEmpty()) {
-                for (ServerCatalog.QuickSection section : ServerCatalog.quickSections(profiles)) {
-                    rows.add(QuickRow.header(sectionTitle(section)));
-                    for (ServerProfile profile : section.items) {
-                        rows.add(QuickRow.service(profile));
-                    }
-                }
-            } else {
-                for (ServerProfile profile : ServerCatalog.quickSearch(profiles, keyword)) {
-                    rows.add(QuickRow.service(profile));
-                }
-            }
-            notifyDataSetChanged();
-            if (rows.isEmpty()) {
+        private void updateEmptyState() {
+            if (visibleProfiles.isEmpty()) {
                 listView.setVisibility(View.GONE);
-                emptyView.setText(keyword.isEmpty()
-                        ? R.string.server_quick_empty_hint
-                        : R.string.server_search_empty);
+                int message;
+                if (!keyword.isEmpty()) {
+                    message = R.string.server_search_empty;
+                } else if (filter == ServerCatalog.Filter.FAVORITES) {
+                    message = R.string.server_empty_favorites;
+                } else if (filter == ServerCatalog.Filter.COMMON) {
+                    message = R.string.server_empty_common;
+                } else if (filter == ServerCatalog.Filter.RECENT) {
+                    message = R.string.server_empty_recent;
+                } else {
+                    message = R.string.server_empty;
+                }
+                emptyView.setText(message);
                 emptyView.setVisibility(View.VISIBLE);
-            } else {
-                emptyView.setVisibility(View.GONE);
-                listView.setVisibility(View.VISIBLE);
+                return;
             }
-        }
-
-        private CharSequence sectionTitle(ServerCatalog.QuickSection section) {
-            switch (section.filter) {
-                case COMMON:
-                    return getString(R.string.server_filter_common);
-                case RECENT:
-                    return getString(R.string.server_filter_recent);
-                case FAVORITES:
-                    return getString(R.string.server_filter_favorites);
-                case GROUP:
-                    return section.group;
-                case UNGROUPED:
-                default:
-                    return getString(R.string.server_ungrouped);
-            }
+            emptyView.setVisibility(View.GONE);
+            listView.setVisibility(View.VISIBLE);
         }
 
         private CharSequence highlight(String text, String keyword) {
@@ -2214,44 +2401,41 @@ public class MainActivity extends Activity {
             return spanned;
         }
 
-        @Override
-        public int getItemViewType(int position) {
-            return rows.get(position).type;
+        private CharSequence highlightGroups(List<String> groups) {
+            SpannableStringBuilder builder = new SpannableStringBuilder();
+            if (groups != null) {
+                for (String group : groups) {
+                    String name = ServerCatalog.cleanGroup(group);
+                    if (name.isEmpty()) {
+                        continue;
+                    }
+                    if (builder.length() > 0) {
+                        builder.append(" · ");
+                    }
+                    builder.append(highlight(name, keyword));
+                }
+            }
+            if (builder.length() == 0) {
+                return highlight(getString(R.string.server_ungrouped), keyword);
+            }
+            return builder;
         }
 
         @Override
-        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+        public ServiceViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(MainActivity.this);
-            if (viewType == TYPE_HEADER) {
-                return new HeaderViewHolder(
-                        inflater.inflate(R.layout.item_server_switcher_header, parent, false));
-            }
             return new ServiceViewHolder(
                     inflater.inflate(R.layout.item_server_switcher_card, parent, false));
         }
 
         @Override
-        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-            QuickRow row = rows.get(position);
-            if (row.type == TYPE_HEADER) {
-                ((HeaderViewHolder) holder).titleView.setText(row.header);
-            } else {
-                ((ServiceViewHolder) holder).bind(row.profile);
-            }
+        public void onBindViewHolder(ServiceViewHolder holder, int position) {
+            holder.bind(visibleProfiles.get(position));
         }
 
         @Override
         public int getItemCount() {
-            return rows.size();
-        }
-
-        final class HeaderViewHolder extends RecyclerView.ViewHolder {
-            private final TextView titleView;
-
-            HeaderViewHolder(View row) {
-                super(row);
-                titleView = row.findViewById(R.id.switcherSectionTitle);
-            }
+            return visibleProfiles.size();
         }
 
         final class ServiceViewHolder extends RecyclerView.ViewHolder {
@@ -2266,10 +2450,7 @@ public class MainActivity extends Activity {
 
             void bind(final ServerProfile profile) {
                 nameView.setText(highlight(profile.name, keyword));
-                String group = ServerCatalog.cleanGroup(profile.group);
-                groupView.setText(highlight(
-                        group.isEmpty() ? getString(R.string.server_ungrouped) : group,
-                        keyword));
+                groupView.setText(highlightGroups(profile.groups));
                 itemView.setBackgroundResource(
                         profile.id.equals(selectedProfileId)
                                 ? R.drawable.bg_server_card_current
@@ -2282,26 +2463,6 @@ public class MainActivity extends Activity {
                         dialog.dismiss();
                     }
                 });
-            }
-        }
-
-        private static final class QuickRow {
-            final int type;
-            final CharSequence header;
-            final ServerProfile profile;
-
-            QuickRow(int type, CharSequence header, ServerProfile profile) {
-                this.type = type;
-                this.header = header;
-                this.profile = profile;
-            }
-
-            static QuickRow header(CharSequence header) {
-                return new QuickRow(QuickSwitchAdapter.TYPE_HEADER, header, null);
-            }
-
-            static QuickRow service(ServerProfile profile) {
-                return new QuickRow(QuickSwitchAdapter.TYPE_SERVICE, null, profile);
             }
         }
     }
@@ -2368,6 +2529,20 @@ public class MainActivity extends Activity {
         void onServerDeleted(ServerProfile profile);
     }
 
+    private static final class ServerGroupTag {
+        final String group;
+        final TextView view;
+
+        ServerGroupTag(String group, TextView view) {
+            this.group = group;
+            this.view = view;
+        }
+    }
+
+    private interface NewGroupListener {
+        void onGroupResolved(String group);
+    }
+
     private void showEditServerDialog(final ServerProfile profile) {
         showEditServerDialog(profile, null);
     }
@@ -2380,11 +2555,14 @@ public class MainActivity extends Activity {
         EditText nameInput = dialog.findViewById(R.id.serverNameInput);
         EditText urlInput = dialog.findViewById(R.id.serverUrlInput);
         CheckBox keepSessionCheckbox = dialog.findViewById(R.id.keepSessionCheckbox);
+        CheckBox trustSelfSignedCheckbox =
+                dialog.findViewById(R.id.trustSelfSignedCheckbox);
         View sessionTimeoutGroup = dialog.findViewById(R.id.sessionTimeoutGroup);
         Spinner sessionTimeoutSpinner = dialog.findViewById(R.id.sessionTimeoutSpinner);
         Spinner pageScrollSpinner = dialog.findViewById(R.id.pageScrollSpinner);
-        Spinner groupSpinner = dialog.findViewById(R.id.serverGroupSpinner);
+        FlowLayout groupList = dialog.findViewById(R.id.serverGroupList);
         Button deleteButton = dialog.findViewById(R.id.deleteServerButton);
+        Button addNewGroupButton = dialog.findViewById(R.id.addNewGroupButton);
         Button cancelButton = dialog.findViewById(R.id.cancelEditServerButton);
         Button saveButton = dialog.findViewById(R.id.saveServerButton);
 
@@ -2395,6 +2573,7 @@ public class MainActivity extends Activity {
             nameInput.setText(profile.name);
             urlInput.setText(profile.url);
             keepSessionCheckbox.setChecked(profile.keepSession);
+            trustSelfSignedCheckbox.setChecked(profile.trustSelfSigned);
             deleteButton.setVisibility(View.VISIBLE);
         }
         long initialTimeoutMinutes = profile == null
@@ -2422,47 +2601,30 @@ public class MainActivity extends Activity {
                         updateSessionTimeoutVisibility(
                                 keepSessionCheckbox, sessionTimeoutGroup));
 
-        final List<String> groupValues = new ArrayList<>();
-        final List<String> groupLabels = new ArrayList<>();
-        groupValues.add("");
-        groupLabels.add(getString(R.string.server_ungrouped));
+        final List<ServerGroupTag> groupTags = new ArrayList<>();
         for (String group : ServerCatalog.groups(profiles)) {
-            groupValues.add(group);
-            groupLabels.add(group);
+            boolean selected = profile != null && profile.groups.contains(group);
+            addServerGroupTag(groupList, groupTags, group, selected);
         }
-        groupValues.add(null);
-        groupLabels.add(getString(R.string.server_group_new));
-        final ArrayAdapter<String> groupAdapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, groupLabels);
-        groupAdapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item);
-        groupSpinner.setAdapter(groupAdapter);
-        String initialGroup = profile == null ? "" : ServerCatalog.cleanGroup(profile.group);
-        int initialIndex = 0;
-        for (int i = 0; i < groupValues.size(); i += 1) {
-            String value = groupValues.get(i);
-            if (value != null && value.equals(initialGroup)) {
-                initialIndex = i;
-                break;
+        addNewGroupButton.setOnClickListener(view -> {
+            List<String> currentGroupNames = new ArrayList<>();
+            for (ServerGroupTag tag : groupTags) {
+                currentGroupNames.add(tag.group);
             }
-        }
-        final int[] selectedIndex = {initialIndex};
-        groupSpinner.setSelection(selectedIndex[0], false);
-        groupSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(
-                    AdapterView<?> parent, View view, int position, long id) {
-                if (position == groupAdapter.getCount() - 1) {
-                    showNewGroupDialog(
-                            groupSpinner, groupLabels, groupValues, groupAdapter, selectedIndex);
-                    return;
+            showNewGroupDialog(currentGroupNames, group -> {
+                ServerGroupTag existing = null;
+                for (ServerGroupTag tag : groupTags) {
+                    if (tag.group.equalsIgnoreCase(group)) {
+                        existing = tag;
+                        break;
+                    }
                 }
-                selectedIndex[0] = position;
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
+                if (existing != null) {
+                    setServerGroupTagSelected(existing, true);
+                } else {
+                    addServerGroupTag(groupList, groupTags, group, true);
+                }
+            });
         });
 
         final ServerProfile[] savedProfile = {null};
@@ -2486,12 +2648,18 @@ public class MainActivity extends Activity {
                 name = displayNameForUrl(normalized);
             }
             boolean keepSession = keepSessionCheckbox.isChecked();
+            boolean trustSelfSigned = trustSelfSignedCheckbox.isChecked();
             long keepSessionTimeoutMinutes =
                     SessionTimeoutPolicy.minutesAt(
                             sessionTimeoutSpinner.getSelectedItemPosition());
             int pageScrollMode =
                     PageScrollMode.modeAt(pageScrollSpinner.getSelectedItemPosition());
-            String selectedGroup = groupValues.get(selectedIndex[0]);
+            List<String> selectedGroups = new ArrayList<>();
+            for (ServerGroupTag tag : groupTags) {
+                if (tag.view.isSelected()) {
+                    selectedGroups.add(tag.group);
+                }
+            }
             if (profile == null) {
                 ServerProfile created =
                         new ServerProfile(
@@ -2501,7 +2669,8 @@ public class MainActivity extends Activity {
                                 keepSession,
                                 keepSessionTimeoutMinutes,
                                 pageScrollMode);
-                created.group = selectedGroup;
+                created.trustSelfSigned = trustSelfSigned;
+                created.groups.addAll(selectedGroups);
                 profiles.add(created);
                 showProfile(created, false);
                 savedProfile[0] = created;
@@ -2512,9 +2681,11 @@ public class MainActivity extends Activity {
                 profile.name = name;
                 profile.url = normalized;
                 profile.keepSession = keepSession;
+                profile.trustSelfSigned = trustSelfSigned;
                 profile.keepSessionTimeoutMinutes = keepSessionTimeoutMinutes;
                 profile.pageScrollMode = pageScrollMode;
-                profile.group = selectedGroup;
+                profile.groups.clear();
+                profile.groups.addAll(selectedGroups);
                 if (profile.id.equals(selectedProfileId)) {
                     updateServerSelector();
                     if (urlChanged || modeChanged) {
@@ -2550,33 +2721,53 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    private void addServerGroupTag(
+            FlowLayout list, List<ServerGroupTag> tags, String group, boolean selected) {
+        TextView tagView = new TextView(this, null, 0, R.style.MagicBoxFilterChip);
+        tagView.setText(group);
+        tagView.setGravity(Gravity.CENTER);
+        tagView.setSingleLine(false);
+        tagView.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tagView.setSelected(selected);
+        tagView.setContentDescription(group);
+        tagView.setClickable(true);
+        tagView.setFocusable(true);
+        applyFilterChipStyle(tagView, selected);
+        tagView.setOnClickListener(view -> {
+            boolean nextSelected = !view.isSelected();
+            view.setSelected(nextSelected);
+            applyFilterChipStyle((TextView) view, nextSelected);
+        });
+        list.addView(tagView);
+        tags.add(new ServerGroupTag(group, tagView));
+    }
+
+    private void setServerGroupTagSelected(ServerGroupTag tag, boolean selected) {
+        tag.view.setSelected(selected);
+        applyFilterChipStyle(tag.view, selected);
+    }
+
+    private void applyFilterChipStyle(TextView chip, boolean selected) {
+        chip.setBackgroundResource(
+                selected ? R.drawable.bg_filter_chip_selected : R.drawable.bg_filter_chip);
+        chip.setTextColor(resolveThemeColor(
+                selected ? R.attr.mbColorAccent : R.attr.mbColorTextSecondary));
+    }
+
     private void showNewGroupDialog(
-            final Spinner groupSpinner,
-            final List<String> groupLabels,
-            final List<String> groupValues,
-            final ArrayAdapter<String> groupAdapter,
-            final int[] selectedIndex) {
+            final List<String> existingGroups, final NewGroupListener listener) {
         final Dialog dialog = createStyledDialog(R.layout.dialog_new_group);
         final EditText input = dialog.findViewById(R.id.newGroupNameInput);
         Button cancelButton = dialog.findViewById(R.id.cancelNewGroupButton);
         Button saveButton = dialog.findViewById(R.id.saveNewGroupButton);
-        dialog.setOnCancelListener(
-                dismissed -> groupSpinner.setSelection(selectedIndex[0], false));
-        cancelButton.setOnClickListener(view -> {
-            dialog.dismiss();
-            groupSpinner.setSelection(selectedIndex[0], false);
-        });
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
         saveButton.setOnClickListener(view -> {
             String raw = input.getText().toString();
             String trimmed = ServerCatalog.cleanGroup(raw);
             if (trimmed.isEmpty()) {
                 dialog.dismiss();
-                groupSpinner.setSelection(selectedIndex[0], false);
                 return;
-            }
-            List<String> existingGroups = new ArrayList<>();
-            for (int i = 1; i < groupValues.size() - 1; i += 1) {
-                existingGroups.add(groupValues.get(i));
             }
             String resolved = ServerCatalog.resolveNewGroup(raw, existingGroups);
             if (resolved == null) {
@@ -2587,26 +2778,10 @@ public class MainActivity extends Activity {
                                 : R.string.server_group_too_long,
                         Toast.LENGTH_SHORT).show();
                 dialog.dismiss();
-                groupSpinner.setSelection(selectedIndex[0], false);
                 return;
             }
-            int resolvedIndex = -1;
-            for (int i = 0; i < groupValues.size(); i += 1) {
-                String value = groupValues.get(i);
-                if (value != null && value.equalsIgnoreCase(resolved)) {
-                    resolvedIndex = i;
-                    break;
-                }
-            }
-            if (resolvedIndex < 0) {
-                resolvedIndex = groupValues.size() - 1;
-                groupValues.add(resolvedIndex, resolved);
-                groupLabels.add(resolvedIndex, resolved);
-                groupAdapter.notifyDataSetChanged();
-            }
-            selectedIndex[0] = resolvedIndex;
-            groupSpinner.setSelection(selectedIndex[0], false);
             dialog.dismiss();
+            listener.onGroupResolved(resolved);
         });
         dialog.show();
     }
@@ -2693,6 +2868,169 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void handleHttpAuthRequest(
+            final ServerProfile profile,
+            WebView view,
+            HttpAuthHandler handler,
+            String host,
+            String realm) {
+        String origin = resolveHttpAuthOrigin(profile, view, host);
+        String realmValue = realm == null ? "" : realm;
+        String key = HttpAuthCredentialStore.keyOf(origin, realmValue);
+        String json = prefs.getString(HttpAuthCredentialStore.PREFS_KEY, "");
+        boolean retried = key.equals(pendingHttpAuthKeys.get(profile.id));
+        HttpAuthCredentialStore.Credentials saved =
+                HttpAuthCredentialStore.get(json, origin, realmValue);
+        String prefilledUsername = "";
+        boolean passwordError = false;
+        if (retried) {
+            if (saved != null) {
+                json = HttpAuthCredentialStore.remove(json, origin, realmValue);
+                prefs.edit().putString(HttpAuthCredentialStore.PREFS_KEY, json).apply();
+                prefilledUsername = saved.username != null ? saved.username : "";
+            } else {
+                String lastUsername = pendingHttpAuthUsernames.get(profile.id);
+                prefilledUsername = lastUsername != null ? lastUsername : "";
+            }
+            passwordError = true;
+        } else if (saved != null) {
+            String username = saved.username != null ? saved.username : "";
+            String password = saved.password != null ? saved.password : "";
+            pendingHttpAuthKeys.put(profile.id, key);
+            pendingHttpAuthUsernames.put(profile.id, username);
+            handler.proceed(username, password);
+            return;
+        }
+        String displayOrigin =
+                !origin.isEmpty() ? origin : (host == null ? "" : host);
+        pendingHttpAuthRequests.addLast(
+                new PendingHttpAuthRequest(
+                        profile,
+                        handler,
+                        origin,
+                        displayOrigin,
+                        realmValue,
+                        key,
+                        prefilledUsername,
+                        passwordError));
+        showNextHttpAuthDialogIfNeeded();
+    }
+
+    private static String resolveHttpAuthOrigin(
+            ServerProfile profile, WebView view, String host) {
+        String pageUrl = view != null ? view.getUrl() : null;
+        String origin = HttpAuthCredentialStore.originOf(pageUrl);
+        if (!origin.isEmpty()) {
+            return origin;
+        }
+        if (profile != null) {
+            origin = HttpAuthCredentialStore.originOf(profile.url);
+            if (!origin.isEmpty()) {
+                return origin;
+            }
+        }
+        if (TextUtils.isEmpty(host)) {
+            return "";
+        }
+        String scheme = "https";
+        if (pageUrl != null) {
+            String lower = pageUrl.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("http://")) {
+                scheme = "http";
+            }
+        }
+        return HttpAuthCredentialStore.originOf(scheme + "://" + host);
+    }
+
+    private void showNextHttpAuthDialogIfNeeded() {
+        if (activeHttpAuthDialog != null
+                || pendingHttpAuthRequests.isEmpty()
+                || isFinishing()
+                || isDestroyed()) {
+            return;
+        }
+        final PendingHttpAuthRequest request = pendingHttpAuthRequests.removeFirst();
+        final Dialog dialog = createStyledDialog(R.layout.dialog_http_auth);
+        activeHttpAuthDialog = dialog;
+        TextView messageView = dialog.findViewById(R.id.httpAuthMessage);
+        EditText usernameInput = dialog.findViewById(R.id.httpAuthUsernameInput);
+        EditText passwordInput = dialog.findViewById(R.id.httpAuthPasswordInput);
+        CheckBox rememberCheckbox = dialog.findViewById(R.id.httpAuthRememberCheckbox);
+        Button cancelButton = dialog.findViewById(R.id.httpAuthCancel);
+        Button confirmButton = dialog.findViewById(R.id.httpAuthConfirm);
+
+        StringBuilder message =
+                new StringBuilder(
+                        getString(R.string.http_auth_message, request.displayOrigin));
+        if (!request.realm.isEmpty()) {
+            message.append('\n')
+                    .append(getString(R.string.http_auth_realm, request.realm));
+        }
+        if (request.passwordError) {
+            message.append('\n').append(getString(R.string.http_auth_retry_error));
+        }
+        messageView.setText(message);
+        usernameInput.setText(request.prefilledUsername);
+        usernameInput.setSelection(usernameInput.getText().length());
+        passwordInput.setText("");
+        rememberCheckbox.setChecked(true);
+
+        final boolean[] completed = {false};
+        cancelButton.setOnClickListener(view -> {
+            if (completed[0]) {
+                return;
+            }
+            completed[0] = true;
+            clearPendingHttpAuthState(request.profile.id);
+            request.handler.cancel();
+            dialog.dismiss();
+        });
+        confirmButton.setOnClickListener(view -> {
+            if (completed[0]) {
+                return;
+            }
+            completed[0] = true;
+            String username = usernameInput.getText().toString();
+            String password = passwordInput.getText().toString();
+            String json = prefs.getString(HttpAuthCredentialStore.PREFS_KEY, "");
+            String updated = rememberCheckbox.isChecked()
+                    ? HttpAuthCredentialStore.put(
+                            json, request.origin, request.realm, username, password)
+                    : HttpAuthCredentialStore.remove(json, request.origin, request.realm);
+            prefs.edit().putString(HttpAuthCredentialStore.PREFS_KEY, updated).apply();
+            pendingHttpAuthKeys.put(request.profile.id, request.key);
+            pendingHttpAuthUsernames.put(request.profile.id, username);
+            request.handler.proceed(username, password);
+            dialog.dismiss();
+        });
+        setOnDialogDismissed(dialog, dismissed -> {
+            if (!completed[0]) {
+                completed[0] = true;
+                clearPendingHttpAuthState(request.profile.id);
+                request.handler.cancel();
+            }
+            if (activeHttpAuthDialog == dismissed) {
+                activeHttpAuthDialog = null;
+            }
+            showNextHttpAuthDialogIfNeeded();
+        });
+        dialog.show();
+    }
+
+    private void clearPendingHttpAuthState(String profileId) {
+        pendingHttpAuthKeys.remove(profileId);
+        pendingHttpAuthUsernames.remove(profileId);
+    }
+
+    private void cancelPendingHttpAuth() {
+        for (PendingHttpAuthRequest request : pendingHttpAuthRequests) {
+            request.handler.cancel();
+        }
+        pendingHttpAuthRequests.clear();
+        pendingHttpAuthKeys.clear();
+        pendingHttpAuthUsernames.clear();
+    }
+
     private Dialog createStyledDialog(int layoutRes) {
         final Dialog dialog = createRegisteredDialog(layoutRes);
         Window window = dialog.getWindow();
@@ -2750,7 +3088,7 @@ public class MainActivity extends Activity {
         if (window != null) {
             WindowManager.LayoutParams params = window.getAttributes();
             params.width = WindowManager.LayoutParams.MATCH_PARENT;
-            params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.70f);
+            params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.gravity = Gravity.BOTTOM;
             window.setAttributes(params);
             window.setSoftInputMode(
@@ -3645,18 +3983,27 @@ public class MainActivity extends Activity {
         final Dialog dialog = createStyledDialog(R.layout.dialog_keyboard_reorder);
         TextView title = dialog.findViewById(R.id.keyboardReorderTitle);
         title.setText(getString(R.string.keyboard_reorder_title, groupTitle));
+        Window window = dialog.getWindow();
+        if (window != null) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            params.width = Math.max(dp(260), Math.min(dp(560), screenWidth - dp(16)));
+            window.setAttributes(params);
+        }
 
+        final KeyPanelSettings settings = keyPanelSettingsStore.load();
         RecyclerView list = dialog.findViewById(R.id.keyboardReorderList);
         List<KeyPanelCatalog.Key> keys = new ArrayList<>();
-        for (String id : keyPanelSettingsStore.load().order(group)) {
+        for (String id : settings.order(group)) {
             KeyPanelCatalog.Key key = KeyPanelCatalog.findById(id);
             if (key != null) {
                 keys.add(key);
             }
         }
-        final KeyReorderAdapter adapter =
-                new KeyReorderAdapter(keys, group, keyPanelSettingsStore);
-        list.setLayoutManager(new LinearLayoutManager(this));
+        final KeyReorderAdapter adapter = new KeyReorderAdapter(
+                keys, group, keyPanelSettingsStore,
+                resolveThemeColor(R.attr.mbColorTextPrimary));
+        list.setLayoutManager(new GridLayoutManager(this, settings.columns(group)));
         list.setAdapter(adapter);
         final ItemTouchHelper touchHelper = new ItemTouchHelper(adapter.dragCallback);
         touchHelper.attachToRecyclerView(list);
@@ -3672,26 +4019,44 @@ public class MainActivity extends Activity {
         private final List<KeyPanelCatalog.Key> keys;
         private final int group;
         private final KeyPanelSettingsStore settingsStore;
+        private final int iconTint;
 
         KeyReorderAdapter(
                 List<KeyPanelCatalog.Key> keys,
                 int group,
-                KeyPanelSettingsStore settingsStore) {
+                KeyPanelSettingsStore settingsStore,
+                int iconTint) {
             this.keys = keys;
             this.group = group;
             this.settingsStore = settingsStore;
+            this.iconTint = iconTint;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return KeyPanelOverlay.keyIconResId(keys.get(position).id) != 0 ? 1 : 0;
         }
 
         @Override
         public KeyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            int layout = viewType == 1
+                    ? R.layout.item_keyboard_reorder_icon
+                    : R.layout.item_keyboard_reorder;
             View row = LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_keyboard_reorder, parent, false);
+                    .inflate(layout, parent, false);
             return new KeyViewHolder(row);
         }
 
         @Override
         public void onBindViewHolder(KeyViewHolder holder, int position) {
-            holder.label.setText(keys.get(position).label);
+            KeyPanelCatalog.Key key = keys.get(position);
+            int iconResId = KeyPanelOverlay.keyIconResId(key.id);
+            if (iconResId != 0) {
+                holder.icon.setImageResource(iconResId);
+                holder.icon.setImageTintList(ColorStateList.valueOf(iconTint));
+            } else {
+                holder.label.setText(KeyPanelOverlay.displayLabel(key));
+            }
         }
 
         @Override
@@ -3706,7 +4071,7 @@ public class MainActivity extends Activity {
             if (from == to) {
                 return true;
             }
-            Collections.swap(keys, from, to);
+            keys.add(to, keys.remove(from));
             notifyItemMoved(from, to);
             List<String> ids = new ArrayList<>(keys.size());
             for (KeyPanelCatalog.Key key : keys) {
@@ -3718,16 +4083,19 @@ public class MainActivity extends Activity {
 
         private static final class KeyViewHolder extends RecyclerView.ViewHolder {
             private final TextView label;
+            private final ImageView icon;
 
             KeyViewHolder(View row) {
                 super(row);
                 label = row.findViewById(R.id.keyboardReorderLabel);
+                icon = row.findViewById(R.id.keyboardReorderIcon);
             }
         }
 
         final ItemTouchHelper.SimpleCallback dragCallback =
                 new ItemTouchHelper.SimpleCallback(
-                        ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+                        ItemTouchHelper.UP | ItemTouchHelper.DOWN
+                                | ItemTouchHelper.START | ItemTouchHelper.END, 0) {
                     @Override
                     public boolean isLongPressDragEnabled() {
                         return true;
@@ -3745,6 +4113,22 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onSwiped(RecyclerView.ViewHolder viewHolder, int direction) {
+                    }
+
+                    @Override
+                    public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                        if (viewHolder != null
+                                && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                            viewHolder.itemView.setSelected(true);
+                        }
+                        super.onSelectedChanged(viewHolder, actionState);
+                    }
+
+                    @Override
+                    public void clearView(RecyclerView recyclerView,
+                            RecyclerView.ViewHolder viewHolder) {
+                        super.clearView(recyclerView, viewHolder);
+                        viewHolder.itemView.setSelected(false);
                     }
                 };
     }
@@ -3944,6 +4328,7 @@ public class MainActivity extends Activity {
     }
 
     private void dismissActiveDialogs() {
+        cancelPendingHttpAuth();
         List<Dialog> snapshot = new ArrayList<>(activeDialogs);
         for (int index = snapshot.size() - 1; index >= 0; index -= 1) {
             Dialog dialog = snapshot.get(index);

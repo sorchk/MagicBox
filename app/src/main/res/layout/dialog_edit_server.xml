@@ -94,16 +94,26 @@
             android:layout_marginTop="14dp"
             android:text="@string/server_group_label" />
 
-        <Spinner
-            android:id="@+id/serverGroupSpinner"
+        <com.magicbox.webview.FlowLayout
+            android:id="@+id/serverGroupList"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" />
+
+        <TextView
+            style="@style/MagicBoxHelper"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_input"
-            android:popupBackground="?attr/mbColorSurfaceRaised"
-            android:spinnerMode="dropdown"
-            android:textColor="?attr/mbColorTextPrimary"
-            android:textSize="14sp" />
+            android:text="@string/server_group_multi_helper" />
+
+        <Button
+            android:id="@+id/addNewGroupButton"
+            style="@style/MagicBoxButtonSecondary"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/server_group_new" />
 
         <CheckBox
             android:id="@+id/keepSessionCheckbox"
@@ -154,6 +164,23 @@
                 android:layout_marginTop="6dp"
                 android:text="@string/server_keep_session_timeout_helper" />
         </LinearLayout>
+
+        <CheckBox
+            android:id="@+id/trustSelfSignedCheckbox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:buttonTint="?attr/mbColorAccent"
+            android:text="@string/server_trust_self_signed"
+            android:textColor="?attr/mbColorTextPrimary"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/MagicBoxHelper"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/server_trust_self_signed_helper" />
 
         <LinearLayout
             android:layout_width="match_parent"

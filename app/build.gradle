@@ -17,8 +17,8 @@ android {
         applicationId "com.magicbox.webview"
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName "1.1.1"
+        versionCode 15
+        versionName "1.1.13"
     }
 
     signingConfigs {

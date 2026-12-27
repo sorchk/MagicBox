@@ -36,19 +36,39 @@ public final class KeyPanelSettingsCheck {
     public static void main(String[] args) {
         KeyPanelSettings defaults = KeyPanelSettings.defaults();
 
-        // Defaults for all three groups.
+        // Defaults for all three groups: function 8x2, symbols 10x4, F1-F12 6x2.
+        int[] expectedDefaultColumns = {8, 10, 6};
+        int[] expectedDefaultRows = {2, 4, 2};
+        List<String> expectedDefaultFunction = list(
+                "ctrl", "alt", "left", "up", "down", "right", "tab", "esc",
+                "shift", "cmd", "home", "pgup", "pgdn", "end", "insert", "del",
+                "enter", "cm", "backspace", "space");
+        List<String> expectedDefaultSymbol = list(
+                "sym_/", "sym_:", "sym_.", "sym_,", "sym_;", "sym_|", "sym__",
+                "sym_\"", "sym_'", "sym_`", "sym_~", "sym_!", "sym_@", "sym_#",
+                "sym_$", "sym_%", "sym_^", "sym_&", "sym_*", "sym_?", "sym_(",
+                "sym_)", "sym_[", "sym_]", "sym_{", "sym_}", "sym_<", "sym_>",
+                "sym_+", "sym_-", "sym_=", "sym_\\");
+        List<String> expectedDefaultFkeys = list(
+                "f1", "f2", "f3", "f4", "f5", "f6",
+                "f7", "f8", "f9", "f10", "f11", "f12");
         for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
-            check(defaults.columns(group) == KeyPanelSettings.DEFAULT_COLUMNS,
+            check(defaults.columns(group) == KeyPanelSettings.defaultColumns(group),
                     "default columns group " + group);
-            check(defaults.rows(group) == KeyPanelSettings.DEFAULT_ROWS,
+            check(defaults.rows(group) == KeyPanelSettings.defaultRows(group),
                     "default rows group " + group);
-            check(defaults.columns(group) == 10, "default columns value group " + group);
-            check(defaults.rows(group) == 1, "default rows value group " + group);
-            check(defaults.order(group).equals(idsOf(KeyPanelCatalog.groupKeys(group))),
-                    "default order matches catalog group " + group);
+            check(defaults.columns(group) == expectedDefaultColumns[group],
+                    "default columns value group " + group);
+            check(defaults.rows(group) == expectedDefaultRows[group],
+                    "default rows value group " + group);
             check(defaults.order(group).size() == KeyPanelCatalog.groupKeys(group).size(),
                     "default order size group " + group);
         }
+        check(defaults.order(0).equals(expectedDefaultFunction), "default order function group");
+        check(defaults.order(1).equals(expectedDefaultSymbol), "default order symbol group");
+        check(defaults.order(2).equals(expectedDefaultFkeys), "default order fkeys group");
+        check(defaults.order(2).equals(idsOf(KeyPanelCatalog.groupKeys(2))),
+                "default order fkeys matches catalog");
         check(defaults.opacity() == 0, "default opacity");
         check(KeyPanelSettings.MIN_COLUMNS == 4, "min columns constant");
         check(KeyPanelSettings.MAX_COLUMNS == 10, "max columns constant");
@@ -82,22 +102,22 @@ public final class KeyPanelSettingsCheck {
 
         // Each with* changes only its own group/field, leaving the original intact.
         KeyPanelSettings colsChanged = defaults.withColumns(KeyPanelCatalog.GROUP_SYMBOL, 6);
-        check(colsChanged.columns(0) == 10, "withColumns leaves group 0");
+        check(colsChanged.columns(0) == 8, "withColumns leaves group 0");
         check(colsChanged.columns(1) == 6, "withColumns sets group 1");
-        check(colsChanged.columns(2) == 10, "withColumns leaves group 2");
-        check(colsChanged.rows(0) == 1 && colsChanged.rows(1) == 1
-                && colsChanged.rows(2) == 1, "withColumns leaves rows");
+        check(colsChanged.columns(2) == 6, "withColumns leaves group 2");
+        check(colsChanged.rows(0) == 2 && colsChanged.rows(1) == 4
+                && colsChanged.rows(2) == 2, "withColumns leaves rows");
         check(colsChanged.opacity() == 0, "withColumns leaves opacity");
         check(colsChanged.order(1).equals(defaults.order(1)), "withColumns leaves order");
         check(defaults.columns(1) == 10, "original unchanged after withColumns");
 
         KeyPanelSettings rowsChanged = defaults.withRows(KeyPanelCatalog.GROUP_FUNCTION_KEYS, 3);
-        check(rowsChanged.rows(0) == 1, "withRows leaves group 0");
-        check(rowsChanged.rows(1) == 1, "withRows leaves group 1");
+        check(rowsChanged.rows(0) == 2, "withRows leaves group 0");
+        check(rowsChanged.rows(1) == 4, "withRows leaves group 1");
         check(rowsChanged.rows(2) == 3, "withRows sets group 2");
-        check(rowsChanged.columns(2) == 10, "withRows leaves columns");
+        check(rowsChanged.columns(2) == 6, "withRows leaves columns");
         check(rowsChanged.opacity() == 0, "withRows leaves opacity");
-        check(defaults.rows(2) == 1, "original unchanged after withRows");
+        check(defaults.rows(2) == 2, "original unchanged after withRows");
 
         KeyPanelSettings opacityChanged = defaults.withOpacity(65);
         check(opacityChanged.opacity() == 65, "withOpacity sets value");
@@ -127,7 +147,7 @@ public final class KeyPanelSettingsCheck {
         check(orderChanged.order(1).equals(defaults.order(1)), "withOrder leaves group 1");
         check(orderChanged.order(2).equals(defaults.order(2)), "withOrder leaves group 2");
         check(defaults.order(0).get(0).equals("ctrl"), "original unchanged after withOrder");
-        check(orderChanged.columns(0) == 10 && orderChanged.rows(0) == 1
+        check(orderChanged.columns(0) == 8 && orderChanged.rows(0) == 2
                 && orderChanged.opacity() == 0, "withOrder leaves other settings");
 
         reordered.add("nowhere");
@@ -206,7 +226,7 @@ public final class KeyPanelSettingsCheck {
         check(built.columns(2) == 10, "from clamps columns high group 2");
         check(built.rows(0) == 1, "from clamps rows low");
         check(built.rows(1) == 2, "from keeps rows group 1");
-        check(built.rows(2) == 1, "from fills missing rows with default");
+        check(built.rows(2) == 2, "from fills missing rows with default");
         check(built.opacity() == 100, "from clamps opacity");
         check(built.order(0).equals(expectedBuiltOrder0), "from normalizes order group 0");
         check(built.order(1).equals(defaults.order(1)), "from fills missing order group 1");
@@ -222,8 +242,12 @@ public final class KeyPanelSettingsCheck {
                 nullOrderEntry);
         check(missingEntry.order(0).equals(defaults.order(0)),
                 "from null order entry uses default group 0");
-        List<String> expectedSymbolOrder = list("sym_/");
-        expectedSymbolOrder.addAll(defaults.order(1).subList(1, defaults.order(1).size()));
+        List<String> expectedSymbolOrder = list(
+                "sym_/", "sym_:", "sym_.", "sym_|", "sym_!", "sym_,", "sym_;",
+                "sym_\"", "sym_'", "sym_`", "sym_~", "sym_@", "sym_#", "sym_$",
+                "sym_%", "sym_^", "sym_&", "sym_*", "sym_(", "sym_)", "sym_[",
+                "sym_]", "sym_{", "sym_}", "sym_<", "sym_>", "sym_-", "sym__",
+                "sym_=", "sym_+", "sym_?", "sym_\\");
         check(missingEntry.order(1).equals(expectedSymbolOrder),
                 "from normalizes present order entry");
         check(missingEntry.order(2).equals(defaults.order(2)),
@@ -263,6 +287,10 @@ public final class KeyPanelSettingsCheck {
                     "withRows invalid group " + badGroup);
             checkThrowsIllegalArgument(() -> defaults.withOrder(badGroup, list("ctrl")),
                     "withOrder invalid group " + badGroup);
+            checkThrowsIllegalArgument(() -> KeyPanelSettings.defaultColumns(badGroup),
+                    "defaultColumns invalid group " + badGroup);
+            checkThrowsIllegalArgument(() -> KeyPanelSettings.defaultRows(badGroup),
+                    "defaultRows invalid group " + badGroup);
             checkThrowsIllegalArgument(
                     () -> KeyPanelSettings.normalizeOrder(badGroup, list("ctrl")),
                     "normalizeOrder invalid group " + badGroup);
@@ -272,8 +300,8 @@ public final class KeyPanelSettingsCheck {
 
         // equals/hashCode are value based across all fields.
         KeyPanelSettings sameAsDefaults = KeyPanelSettings.from(
-                new int[] {10, 10, 10},
-                new int[] {1, 1, 1},
+                new int[] {8, 10, 6},
+                new int[] {2, 4, 2},
                 0,
                 Collections.<List<String>>emptyList());
         check(defaults.equals(KeyPanelSettings.defaults()), "defaults value equality");
@@ -285,14 +313,14 @@ public final class KeyPanelSettingsCheck {
         check(!defaults.equals(null), "not equal null");
         check(!defaults.equals("defaults"), "not equal other type");
         check(!defaults.equals(defaults.withColumns(0, 9)), "columns affect equality");
-        check(!defaults.equals(defaults.withRows(0, 2)), "rows affect equality");
+        check(!defaults.equals(defaults.withRows(0, 3)), "rows affect equality");
         check(!defaults.equals(defaults.withOpacity(1)), "opacity affects equality");
         check(!defaults.equals(defaults.withOrder(0, list("esc"))), "order affects equality");
         KeyPanelSettings a = defaults.withColumns(1, 5).withRows(2, 3)
                 .withOpacity(40).withOrder(0, list("esc", "ctrl"));
         KeyPanelSettings b = KeyPanelSettings.from(
-                new int[] {10, 5, 10},
-                new int[] {1, 1, 3},
+                new int[] {8, 5, 6},
+                new int[] {2, 4, 3},
                 40,
                 Arrays.asList(expectedOrder, defaults.order(1), defaults.order(2)));
         check(a.equals(b), "multi-field value equality");

@@ -31,9 +31,9 @@ public final class KeyPanelSettingsStore {
         List<List<String>> orders = new ArrayList<>(groups);
         for (int group = 0; group < groups; group++) {
             columns[group] = prefs.getInt(
-                    KEY_COLUMNS_PREFIX + group, KeyPanelSettings.DEFAULT_COLUMNS);
+                    KEY_COLUMNS_PREFIX + group, KeyPanelSettings.defaultColumns(group));
             rows[group] = prefs.getInt(
-                    KEY_ROWS_PREFIX + group, KeyPanelSettings.DEFAULT_ROWS);
+                    KEY_ROWS_PREFIX + group, KeyPanelSettings.defaultRows(group));
             String rawOrder = prefs.getString(KEY_ORDER_PREFIX + group, null);
             orders.add(rawOrder == null ? null : KeyPanelSettings.parseOrder(rawOrder));
         }

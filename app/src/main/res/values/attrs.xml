@@ -16,4 +16,7 @@
     <attr name="mbColorOnAccent" format="color" />
     <attr name="mbColorRipple" format="color" />
     <attr name="mbColorGhostPressed" format="color" />
+    <attr name="mbColorKeyPanelBackground" format="color" />
+    <attr name="mbColorKeyCap" format="color" />
+    <attr name="mbColorKeyCapPressed" format="color" />
 </resources>

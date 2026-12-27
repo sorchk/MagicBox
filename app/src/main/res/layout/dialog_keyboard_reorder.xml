@@ -20,16 +20,24 @@
         android:layout_marginTop="4dp"
         android:text="@string/keyboard_reorder_hint" />
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/keyboardReorderList"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="360dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:fadeScrollbars="false"
-        android:focusable="false"
-        android:focusableInTouchMode="false"
-        android:overScrollMode="never"
-        android:scrollbars="vertical" />
+        android:background="@drawable/bg_key_panel">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/keyboardReorderList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:fadeScrollbars="false"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:overScrollMode="never"
+            android:padding="4dp"
+            android:scrollbars="vertical" />
+    </FrameLayout>
 
     <Button
         android:id="@+id/keyboardReorderBackButton"

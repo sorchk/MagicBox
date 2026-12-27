@@ -24,7 +24,7 @@
     <string name="server_empty_common">还没有常用服务，打开服务后会自动记录次数</string>
     <string name="server_empty_recent">还没有最近使用的服务</string>
     <string name="server_quick_empty_hint">输入名称或地址搜索</string>
-    <string name="server_quick_manage">管理全部服务（%1$d）</string>
+    <string name="server_quick_manage">管理服务</string>
     <string name="server_name_hint">例如：家庭服务</string>
     <string name="server_name_label">名称</string>
     <string name="server_url_label">访问地址</string>
@@ -38,6 +38,8 @@
     </string-array>
     <string name="server_keep_session">会话保持</string>
     <string name="server_keep_session_helper">切换服务时保留页面，SSH 等长连接不会断开</string>
+    <string name="server_trust_self_signed">信任自签名证书</string>
+    <string name="server_trust_self_signed_helper">开启后不再校验该服务的服务器证书，存在中间人攻击风险；仅对你信任的服务开启。</string>
     <string name="server_keep_session_timeout">最长保留时间</string>
     <string name="server_keep_session_timeout_helper">离开该服务后开始计时，超时自动销毁页面</string>
     <string name="server_status_keep_format">保持 %1$s</string>
@@ -92,7 +94,8 @@
     <string name="server_url_required">请输入 Web 地址</string>
     <string name="server_url_invalid">请输入有效的服务地址</string>
     <string name="server_ungrouped">未分组</string>
-    <string name="server_group_label">分组</string>
+    <string name="server_group_label">分组（可多选）</string>
+    <string name="server_group_multi_helper">点击分组标签选择，可多选；再次点击取消</string>
     <string name="server_group_new">新建分组…</string>
     <string name="server_group_new_title">新建分组</string>
     <string name="server_group_name_hint">分组名称</string>
@@ -197,11 +200,20 @@
     <string name="keyboard_back">返回</string>
     <string name="keyboard_reorder_button">调整按键顺序</string>
     <string name="keyboard_reorder_title">调整按键顺序 · %1$s</string>
-    <string name="keyboard_reorder_hint">长按并上下拖动调整顺序，每次移动会立即保存。</string>
+    <string name="keyboard_reorder_hint">按键按当前每行键数排列，长按并拖动调整顺序，每次移动会立即保存。</string>
     <string name="js_dialog_title">网页消息</string>
     <string name="js_dialog_title_host">网页消息 · %1$s</string>
     <string name="js_dialog_ok">确定</string>
     <string name="js_dialog_prompt_hint">请输入内容</string>
+    <string name="http_auth_title">登录</string>
+    <string name="http_auth_message">%1$s 要求用户名和密码</string>
+    <string name="http_auth_realm">站点说明：%1$s</string>
+    <string name="http_auth_username_hint">用户名</string>
+    <string name="http_auth_password_hint">密码</string>
+    <string name="http_auth_remember">记住密码</string>
+    <string name="http_auth_cancel">取消</string>
+    <string name="http_auth_confirm">确定</string>
+    <string name="http_auth_retry_error">用户名或密码错误，请重新输入</string>
     <string name="backup_restore_entry">备份与恢复</string>
     <string name="backup_restore_title">备份与恢复</string>
     <string name="backup_restore_subtitle">备份服务列表、主题和键盘面板设置；不包含应用锁和网页登录状态。</string>

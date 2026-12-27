@@ -39,6 +39,9 @@
         <item name="mbColorOnAccent">#FFFFFF</item>
         <item name="mbColorRipple">#33FFFFFF</item>
         <item name="mbColorGhostPressed">#1AFFFFFF</item>
+        <item name="mbColorKeyPanelBackground">#151A22</item>
+        <item name="mbColorKeyCap">#252D3A</item>
+        <item name="mbColorKeyCapPressed">#323C4C</item>
     </style>
 
     <style name="Theme.MagicBoxShell.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
@@ -73,6 +76,9 @@
         <item name="mbColorOnAccent">#FFFFFF</item>
         <item name="mbColorRipple">#1F000000</item>
         <item name="mbColorGhostPressed">#14000000</item>
+        <item name="mbColorKeyPanelBackground">#E9EDF2</item>
+        <item name="mbColorKeyCap">#FFFFFF</item>
+        <item name="mbColorKeyCapPressed">#D9DFE7</item>
     </style>
 
     <style name="MagicBoxDialogTitle">
