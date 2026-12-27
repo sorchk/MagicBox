@@ -172,6 +172,7 @@ public class MainActivity extends Activity {
     private WebView activeWebView;
     private KeyPanelOverlay keyPanelOverlay;
     private KeyPanelController keyPanelController;
+    private KeyPanelSettingsStore keyPanelSettingsStore;
     private boolean keyPanelForeground = true;
     private boolean keyPanelSystemModalActive;
     private String autofillGuardScript;
@@ -206,6 +207,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        keyPanelSettingsStore = new KeyPanelSettingsStore(prefs);
         applySavedTheme();
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
@@ -258,6 +260,9 @@ public class MainActivity extends Activity {
                 return canShowKeyPanel();
             }
         }, keyPanelOverlay);
+        keyPanelOverlay.setHandlePositionListener(
+                centerDp -> keyPanelSettingsStore.setHandleCenterDp(centerDp));
+        applyKeyPanelSettings();
         appliedDarkTheme = isCurrentThemeDark();
         applySystemBarAppearance();
 
@@ -269,9 +274,19 @@ public class MainActivity extends Activity {
     }
 
     private void refreshKeyPanelAvailability() {
+        applyKeyPanelSettings();
         if (keyPanelController != null) {
             keyPanelController.refreshAvailability();
         }
+    }
+
+    private void applyKeyPanelSettings() {
+        if (keyPanelOverlay == null || keyPanelSettingsStore == null) {
+            return;
+        }
+        keyPanelOverlay.setPanelSettings(
+                keyPanelSettingsStore.load(),
+                keyPanelSettingsStore.getHandleCenterDp());
     }
 
     private void beginKeyPanelSystemModal() {
