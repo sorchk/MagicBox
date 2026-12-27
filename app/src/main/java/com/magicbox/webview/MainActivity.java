@@ -604,15 +604,15 @@ public class MainActivity extends Activity {
         if (profile == null) {
             return;
         }
+        if (keyPanelController != null) {
+            keyPanelController.onPageSwitch();
+        }
+        expireIdleSessions();
         ServerPage page = profileWebViews.get(profile.id);
         boolean sameProfile = profile.id.equals(selectedProfileId);
         if (!sameProfile || page == null || forceReload) {
             resetPageLoading();
         }
-        if (keyPanelController != null) {
-            keyPanelController.onPageSwitch();
-        }
-        expireIdleSessions();
         String previousId = selectedProfileId;
         WebView previousActive = activeWebView;
         String targetUrl = TextUtils.isEmpty(initialUrl) ? profile.url : initialUrl;
