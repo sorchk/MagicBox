@@ -46,6 +46,17 @@ public final class KeyPanelOverlay extends FrameLayout {
     private static final int PANEL_PADDING_DP = 4;
     private static final int PANEL_MARGIN_DP = 8;
     private static final int PAGE_INDICATOR_HEIGHT_DP = 10;
+    private static final int HANDLE_WIDTH_DP = 28;
+    private static final int HANDLE_HEIGHT_DP = 56;
+    private static final int HANDLE_BAR_WIDTH_DP = 4;
+    private static final int HANDLE_BAR_HEIGHT_DP = 36;
+    private static final int CLOSE_GRIP_TOUCH_WIDTH_DP = 20;
+    private static final int CLOSE_GRIP_VISIBLE_WIDTH_DP = 10;
+
+    private static final int HANDLE_MODE_NONE = 0;
+    private static final int HANDLE_MODE_VERTICAL = 1;
+    private static final int HANDLE_MODE_HORIZONTAL = 2;
+    private static final int HANDLE_MODE_REJECTED = 3;
 
     private final int touchSlop;
     private final int minimumFlingVelocity;
@@ -53,6 +64,8 @@ public final class KeyPanelOverlay extends FrameLayout {
     private final int rowHeight;
     private final int panelPadding;
     private final int pageIndicatorHeight;
+    private final int handleHeight;
+    private final int closeGripTouchWidth;
 
     private final int colorTextPrimary;
     private final int colorTextSecondary;
@@ -60,6 +73,7 @@ public final class KeyPanelOverlay extends FrameLayout {
 
     private final FrameLayout handle;
     private final View handleBar;
+    private final FrameLayout closeGrip;
     private final FrameLayout panel;
     private final ViewPager2 groupPager;
     private final LinearLayout pageDots;
@@ -82,9 +96,15 @@ public final class KeyPanelOverlay extends FrameLayout {
     private KeyPanelSettings settings = KeyPanelSettings.defaults();
     private Integer savedHandleCenterDp;
 
-    private VelocityTracker velocityTracker;
+    private VelocityTracker handleVelocityTracker;
+    private int handleGestureMode = HANDLE_MODE_NONE;
     private float handleDownRawX;
-    private boolean handleDragging;
+    private float handleDownRawY;
+    private int handleStartCenterY;
+    private int handleCurrentCenterY;
+    private VelocityTracker closeGripVelocityTracker;
+    private float closeGripDownRawX;
+    private boolean closeGripDragging;
 
     public KeyPanelOverlay(Context context) {
         this(context, null);
@@ -107,6 +127,8 @@ public final class KeyPanelOverlay extends FrameLayout {
         rowHeight = dp(ROW_HEIGHT_DP);
         panelPadding = dp(PANEL_PADDING_DP);
         pageIndicatorHeight = dp(PAGE_INDICATOR_HEIGHT_DP);
+        handleHeight = dp(HANDLE_HEIGHT_DP);
+        closeGripTouchWidth = dp(CLOSE_GRIP_TOUCH_WIDTH_DP);
         colorTextPrimary = resolveThemeColor(R.attr.mbColorTextPrimary, Color.WHITE);
         colorTextSecondary = resolveThemeColor(R.attr.mbColorTextSecondary, Color.GRAY);
         colorAccent = resolveThemeColor(R.attr.mbColorAccent, Color.WHITE);
@@ -127,27 +149,29 @@ public final class KeyPanelOverlay extends FrameLayout {
         handleBar.setAlpha(0.85f);
         handleBar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
-                dp(4), dp(36), Gravity.END | Gravity.CENTER_VERTICAL);
+                dp(HANDLE_BAR_WIDTH_DP), dp(HANDLE_BAR_HEIGHT_DP),
+                Gravity.END | Gravity.CENTER_VERTICAL);
         handle.addView(handleBar, barParams);
 
         FrameLayout.LayoutParams handleParams = new FrameLayout.LayoutParams(
-                dp(28), dp(56), Gravity.END | Gravity.CENTER_VERTICAL);
+                dp(HANDLE_WIDTH_DP), handleHeight, Gravity.END | Gravity.TOP);
         addView(handle, handleParams);
 
         panel = new FrameLayout(context);
         panel.setBackgroundResource(R.drawable.bg_key_panel);
         panel.setClipToOutline(true);
         panel.setElevation(dp(8));
-        panel.setPadding(panelPadding, panelPadding, panelPadding, panelPadding);
         panel.setClickable(true);
         panel.setFocusable(false);
         panel.setFocusableInTouchMode(false);
         panel.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         panel.setOnClickListener(v -> {
         });
+        panel.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop,
+                oldRight, oldBottom) -> updateGestureExclusion());
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                0, 0, Gravity.END | Gravity.CENTER_VERTICAL);
-        panelParams.setMargins(0, panelMargin, panelMargin, panelMargin);
+                0, 0, Gravity.TOP | Gravity.START);
+        panelParams.setMargins(panelMargin, panelMargin, panelMargin, 0);
         addView(panel, panelParams);
 
         for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
@@ -177,8 +201,11 @@ public final class KeyPanelOverlay extends FrameLayout {
                 }
             }
         });
-        panel.addView(groupPager, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, 0));
+        FrameLayout.LayoutParams groupPagerParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP | Gravity.START);
+        groupPagerParams.setMargins(
+                closeGripTouchWidth + panelPadding, panelPadding, panelPadding, 0);
+        panel.addView(groupPager, groupPagerParams);
         groupPager.setAdapter(outerAdapter);
 
         pageDots = new LinearLayout(context);
@@ -189,10 +216,34 @@ public final class KeyPanelOverlay extends FrameLayout {
         pageDots.setFocusableInTouchMode(false);
         pageDots.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         pageDots.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        panel.addView(pageDots, new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams dotsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                pageIndicatorHeight,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+                pageIndicatorHeight, Gravity.BOTTOM | Gravity.START);
+        dotsParams.setMargins(
+                closeGripTouchWidth + panelPadding, 0, panelPadding, panelPadding);
+        panel.addView(pageDots, dotsParams);
+
+        closeGrip = new FrameLayout(context);
+        closeGrip.setBackground(null);
+        closeGrip.setClickable(true);
+        closeGrip.setFocusable(false);
+        closeGrip.setFocusableInTouchMode(false);
+        closeGrip.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        closeGrip.setOnTouchListener(this::onCloseGripTouch);
+        closeGrip.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop,
+                oldRight, oldBottom) -> updateGestureExclusion());
+        View closeGripBar = new View(context);
+        closeGripBar.setBackgroundResource(R.drawable.bg_key_close_grip);
+        closeGripBar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams closeGripBarParams = new FrameLayout.LayoutParams(
+                dp(CLOSE_GRIP_VISIBLE_WIDTH_DP),
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.START | Gravity.TOP);
+        closeGrip.addView(closeGripBar, closeGripBarParams);
+        panel.addView(closeGrip, new FrameLayout.LayoutParams(
+                closeGripTouchWidth,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.START | Gravity.TOP));
 
         rebuildPages(lastAvailableRows);
         setAvailable(false);
@@ -215,9 +266,9 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (changed) {
             applyPanelOpacity();
             rebuildPages(lastAvailableRows);
-            if (getWidth() > 0) {
-                updatePanelMetrics();
-            }
+        }
+        if (getWidth() > 0 && getHeight() > 0) {
+            updatePanelMetrics();
         }
     }
 
@@ -225,15 +276,14 @@ public final class KeyPanelOverlay extends FrameLayout {
         this.available = available;
         panel.animate().cancel();
         handle.animate().cancel();
-        if (handleDragging) {
-            recycleVelocityTracker();
-            handleDragging = false;
-        }
+        cancelHandleGesture();
+        cancelCloseGripGesture();
         open = false;
         if (!available) {
             panel.setVisibility(GONE);
             handle.setVisibility(GONE);
             setVisibility(GONE);
+            updateGestureExclusion();
             return;
         }
         setVisibility(VISIBLE);
@@ -251,12 +301,15 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (!open) {
             return;
         }
+        cancelHandleGesture();
+        cancelCloseGripGesture();
+        panel.animate().cancel();
+        handle.animate().cancel();
         open = false;
         if (panel.getVisibility() != VISIBLE || !animate) {
             finishClose();
             return;
         }
-        panel.setTranslationX(panel.getTranslationX());
         panel.animate()
                 .translationX(panelWidth)
                 .setDuration(ANIMATION_MS)
@@ -356,20 +409,28 @@ public final class KeyPanelOverlay extends FrameLayout {
     private void updatePanelHeight() {
         KeyPanelPageModel.GroupPages pages = groupPagesModel[currentGroup];
         int visibleRows = pages == null ? 1 : Math.max(1, pages.visibleRows);
-        int pageCount = pages == null ? 0 : pages.pages.size();
         int pagerHeight = visibleRows * rowHeight;
         ViewGroup.LayoutParams pagerParams = groupPager.getLayoutParams();
         if (pagerParams != null && pagerParams.height != pagerHeight) {
             pagerParams.height = pagerHeight;
             groupPager.setLayoutParams(pagerParams);
         }
-        int panelHeight = pagerHeight + 2 * panelPadding
-                + (pageCount > 1 ? pageIndicatorHeight : 0);
+        int panelHeight = currentPanelHeight();
         ViewGroup.LayoutParams panelParams = panel.getLayoutParams();
         if (panelParams != null && panelParams.height != panelHeight) {
             panelParams.height = panelHeight;
             panel.setLayoutParams(panelParams);
         }
+        updatePanelLayout();
+        updateGestureExclusion();
+    }
+
+    private int currentPanelHeight() {
+        KeyPanelPageModel.GroupPages pages = groupPagesModel[currentGroup];
+        int visibleRows = pages == null ? 1 : Math.max(1, pages.visibleRows);
+        int pageCount = pages == null ? 0 : pages.pages.size();
+        return visibleRows * rowHeight + 2 * panelPadding
+                + (pageCount > 1 ? pageIndicatorHeight : 0);
     }
 
     private int computeAvailableRows(int webAreaHeight) {
@@ -415,6 +476,7 @@ public final class KeyPanelOverlay extends FrameLayout {
         } else {
             panel.setTranslationX(0f);
         }
+        updateGestureExclusion();
     }
 
     private void resetPagesForOpen() {
@@ -435,39 +497,87 @@ public final class KeyPanelOverlay extends FrameLayout {
         panel.setTranslationX(panelWidth);
         panel.setVisibility(GONE);
         if (available && !open) {
+            updateHandlePosition();
             handle.setVisibility(VISIBLE);
         }
+        updateGestureExclusion();
     }
 
     private void updatePanelMetrics() {
         int width = getWidth();
-        if (width <= 0) {
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
             return;
         }
-        int availableRows = computeAvailableRows(getHeight());
+        int availableRows = computeAvailableRows(height);
         if (availableRows != lastAvailableRows) {
             lastAvailableRows = availableRows;
             rebuildPages(availableRows);
         }
-        int newWidth = Math.max(0, width - dp(16));
-        boolean changed = newWidth != panelWidth;
+        int newWidth = Math.max(0, width - 2 * panelMargin);
+        boolean widthChanged = newWidth != panelWidth;
         panelWidth = newWidth;
-        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
-        if (params.width != newWidth || params.leftMargin != 0
-                || params.topMargin != panelMargin || params.bottomMargin != panelMargin
-                || params.rightMargin != panelMargin
-                || params.gravity != (Gravity.END | Gravity.CENTER_VERTICAL)) {
-            params.width = newWidth;
-            params.leftMargin = 0;
-            params.topMargin = panelMargin;
-            params.bottomMargin = panelMargin;
-            params.rightMargin = panelMargin;
-            params.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            panel.setLayoutParams(params);
-        }
-        if (changed) {
+        updateHandlePosition();
+        updatePanelLayout();
+        if (widthChanged) {
             panel.setTranslationX(open ? 0f : panelWidth);
         }
+        updateGestureExclusion();
+    }
+
+    private void updateHandlePosition() {
+        if (getHeight() <= 0) {
+            return;
+        }
+        applyHandleCenter(effectiveHandleCenterPx());
+    }
+
+    private void applyHandleCenter(int centerPx) {
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) handle.getLayoutParams();
+        int top = centerPx - handleHeight / 2;
+        if (params.gravity == (Gravity.END | Gravity.TOP) && params.topMargin == top) {
+            return;
+        }
+        params.gravity = Gravity.END | Gravity.TOP;
+        params.setMargins(0, top, 0, 0);
+        handle.setLayoutParams(params);
+    }
+
+    private int effectiveHandleCenterPx() {
+        Integer offsetPx = savedHandleCenterDp == null ? null
+                : Math.round(savedHandleCenterDp * getResources().getDisplayMetrics().density);
+        return KeyPanelHandlePosition.effectiveCenter(
+                offsetPx, 0, getHeight(), handleHeight, panelMargin);
+    }
+
+    private int clampHandleCenter(int centerPx) {
+        return KeyPanelHandlePosition.effectiveCenter(
+                centerPx, 0, getHeight(), handleHeight, panelMargin);
+    }
+
+    private void updatePanelLayout() {
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        int panelHeight = params.height > 0 ? params.height : currentPanelHeight();
+        int panelTop = KeyPanelHandlePosition.panelTop(
+                effectiveHandleCenterPx(), panelHeight, 0, getHeight(), panelMargin);
+        boolean changed = params.width != panelWidth
+                || params.leftMargin != panelMargin
+                || params.rightMargin != panelMargin
+                || params.topMargin != panelTop
+                || params.bottomMargin != 0
+                || params.height != panelHeight
+                || params.gravity != (Gravity.TOP | Gravity.START);
+        if (!changed) {
+            return;
+        }
+        params.width = panelWidth;
+        params.height = panelHeight;
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.setMargins(panelMargin, panelTop, panelMargin, 0);
+        panel.setLayoutParams(params);
     }
 
     @Override
@@ -479,35 +589,61 @@ public final class KeyPanelOverlay extends FrameLayout {
     private boolean onHandleTouch(View view, MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                recycleVelocityTracker();
-                velocityTracker = VelocityTracker.obtain();
-                velocityTracker.addMovement(event);
+                if (open) {
+                    return false;
+                }
+                recycleHandleVelocityTracker();
+                handleVelocityTracker = VelocityTracker.obtain();
+                handleVelocityTracker.addMovement(event);
                 handleDownRawX = event.getRawX();
-                handleDragging = false;
+                handleDownRawY = event.getRawY();
+                handleStartCenterY = effectiveHandleCenterPx();
+                handleCurrentCenterY = handleStartCenterY;
+                handleGestureMode = HANDLE_MODE_NONE;
+                requestParentDisallowIntercept(view, true);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (velocityTracker != null) {
-                    velocityTracker.addMovement(event);
+                if (handleVelocityTracker != null) {
+                    handleVelocityTracker.addMovement(event);
                 }
                 float dx = event.getRawX() - handleDownRawX;
-                if (!handleDragging && dx < -touchSlop) {
-                    beginHandleDrag();
+                float dy = event.getRawY() - handleDownRawY;
+                if (handleGestureMode == HANDLE_MODE_NONE
+                        && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                    if (Math.abs(dy) >= Math.abs(dx)) {
+                        handleGestureMode = HANDLE_MODE_VERTICAL;
+                    } else if (dx < -touchSlop) {
+                        handleGestureMode = HANDLE_MODE_HORIZONTAL;
+                        beginHandleDrag();
+                    } else {
+                        handleGestureMode = HANDLE_MODE_REJECTED;
+                    }
                 }
-                if (handleDragging) {
+                if (handleGestureMode == HANDLE_MODE_VERTICAL) {
+                    int desired = handleStartCenterY + Math.round(dy);
+                    handleCurrentCenterY = clampHandleCenter(desired);
+                    applyHandleCenter(handleCurrentCenterY);
+                } else if (handleGestureMode == HANDLE_MODE_HORIZONTAL) {
                     float translation = Math.max(0f, Math.min((float) panelWidth, panelWidth + dx));
                     panel.setTranslationX(translation);
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-                if (velocityTracker != null) {
-                    velocityTracker.addMovement(event);
-                    velocityTracker.computeCurrentVelocity(1000);
+                if (handleVelocityTracker != null) {
+                    handleVelocityTracker.addMovement(event);
+                    handleVelocityTracker.computeCurrentVelocity(1000);
                 }
-                float velocityX = velocityTracker != null ? velocityTracker.getXVelocity() : 0f;
+                float velocityX = handleVelocityTracker != null
+                        ? handleVelocityTracker.getXVelocity() : 0f;
                 float dxUp = event.getRawX() - handleDownRawX;
-                recycleVelocityTracker();
-                if (handleDragging) {
-                    handleDragging = false;
+                float dyUp = event.getRawY() - handleDownRawY;
+                int mode = handleGestureMode;
+                handleGestureMode = HANDLE_MODE_NONE;
+                recycleHandleVelocityTracker();
+                requestParentDisallowIntercept(view, false);
+                if (mode == HANDLE_MODE_VERTICAL) {
+                    finishVerticalHandleDrag();
+                } else if (mode == HANDLE_MODE_HORIZONTAL) {
                     boolean shouldOpen = velocityX < -minimumFlingVelocity
                             || (velocityX <= minimumFlingVelocity
                             && panel.getTranslationX() < panelWidth * 0.5f);
@@ -516,14 +652,20 @@ public final class KeyPanelOverlay extends FrameLayout {
                     } else {
                         close(true);
                     }
-                } else if (Math.abs(dxUp) < touchSlop) {
+                } else if (mode == HANDLE_MODE_NONE
+                        && Math.abs(dxUp) < touchSlop
+                        && Math.abs(dyUp) < touchSlop) {
                     view.performClick();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                recycleVelocityTracker();
-                if (handleDragging) {
-                    handleDragging = false;
+                int cancelMode = handleGestureMode;
+                handleGestureMode = HANDLE_MODE_NONE;
+                recycleHandleVelocityTracker();
+                requestParentDisallowIntercept(view, false);
+                if (cancelMode == HANDLE_MODE_VERTICAL) {
+                    applyHandleCenter(handleStartCenterY);
+                } else if (cancelMode == HANDLE_MODE_HORIZONTAL) {
                     close(true);
                 }
                 return true;
@@ -532,8 +674,92 @@ public final class KeyPanelOverlay extends FrameLayout {
         }
     }
 
+    private void finishVerticalHandleDrag() {
+        float density = getResources().getDisplayMetrics().density;
+        int newDp = Math.round(handleCurrentCenterY / density);
+        if (savedHandleCenterDp == null || savedHandleCenterDp != newDp) {
+            savedHandleCenterDp = newDp;
+            if (handlePositionListener != null) {
+                handlePositionListener.onHandleCenterChanged(newDp);
+            }
+        }
+        updateHandlePosition();
+    }
+
+    private boolean onCloseGripTouch(View view, MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (!open) {
+                    return false;
+                }
+                recycleCloseGripVelocityTracker();
+                closeGripVelocityTracker = VelocityTracker.obtain();
+                closeGripVelocityTracker.addMovement(event);
+                closeGripDownRawX = event.getRawX();
+                closeGripDragging = true;
+                panel.animate().cancel();
+                requestParentDisallowIntercept(view, true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (closeGripVelocityTracker != null) {
+                    closeGripVelocityTracker.addMovement(event);
+                }
+                if (closeGripDragging) {
+                    float dx = event.getRawX() - closeGripDownRawX;
+                    float translation = Math.max(0f, Math.min((float) panelWidth, dx));
+                    panel.setTranslationX(translation);
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (!closeGripDragging) {
+                    recycleCloseGripVelocityTracker();
+                    return true;
+                }
+                if (closeGripVelocityTracker != null) {
+                    closeGripVelocityTracker.addMovement(event);
+                    closeGripVelocityTracker.computeCurrentVelocity(1000);
+                }
+                float velocityX = closeGripVelocityTracker != null
+                        ? closeGripVelocityTracker.getXVelocity() : 0f;
+                closeGripDragging = false;
+                recycleCloseGripVelocityTracker();
+                requestParentDisallowIntercept(view, false);
+                boolean shouldClose = velocityX > minimumFlingVelocity
+                        || panel.getTranslationX() > panelWidth * 0.5f;
+                if (shouldClose) {
+                    if (listener != null) {
+                        listener.onPanelClosed();
+                    } else {
+                        close(true);
+                    }
+                } else {
+                    bouncePanelBack();
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                closeGripDragging = false;
+                recycleCloseGripVelocityTracker();
+                requestParentDisallowIntercept(view, false);
+                bouncePanelBack();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void bouncePanelBack() {
+        if (!open) {
+            return;
+        }
+        panel.animate().cancel();
+        panel.animate()
+                .translationX(0f)
+                .setDuration(ANIMATION_MS)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
     private void beginHandleDrag() {
-        handleDragging = true;
         boolean wasOpen = open;
         updatePanelMetrics();
         panel.animate().cancel();
@@ -543,19 +769,60 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (!wasOpen) {
             resetPagesForOpen();
         }
+        updateGestureExclusion();
     }
 
-    private void recycleVelocityTracker() {
-        if (velocityTracker != null) {
-            velocityTracker.recycle();
-            velocityTracker = null;
+    private void cancelHandleGesture() {
+        int mode = handleGestureMode;
+        handleGestureMode = HANDLE_MODE_NONE;
+        recycleHandleVelocityTracker();
+        if (mode == HANDLE_MODE_VERTICAL) {
+            applyHandleCenter(handleStartCenterY);
+        }
+    }
+
+    private void cancelCloseGripGesture() {
+        closeGripDragging = false;
+        recycleCloseGripVelocityTracker();
+    }
+
+    private void recycleHandleVelocityTracker() {
+        if (handleVelocityTracker != null) {
+            handleVelocityTracker.recycle();
+            handleVelocityTracker = null;
+        }
+    }
+
+    private void recycleCloseGripVelocityTracker() {
+        if (closeGripVelocityTracker != null) {
+            closeGripVelocityTracker.recycle();
+            closeGripVelocityTracker = null;
+        }
+    }
+
+    private void requestParentDisallowIntercept(View view, boolean disallow) {
+        if (view.getParent() != null) {
+            view.getParent().requestDisallowInterceptTouchEvent(disallow);
         }
     }
 
     private void updateGestureExclusion() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return;
+        }
+        if (handle.getVisibility() == VISIBLE
+                && handle.getWidth() > 0 && handle.getHeight() > 0) {
             handle.setSystemGestureExclusionRects(Collections.singletonList(
                     new Rect(0, 0, handle.getWidth(), handle.getHeight())));
+        } else {
+            handle.setSystemGestureExclusionRects(Collections.<Rect>emptyList());
+        }
+        if (panel.getVisibility() == VISIBLE
+                && closeGrip.getWidth() > 0 && closeGrip.getHeight() > 0) {
+            closeGrip.setSystemGestureExclusionRects(Collections.singletonList(
+                    new Rect(0, 0, closeGrip.getWidth(), closeGrip.getHeight())));
+        } else {
+            closeGrip.setSystemGestureExclusionRects(Collections.<Rect>emptyList());
         }
     }
 
@@ -563,7 +830,8 @@ public final class KeyPanelOverlay extends FrameLayout {
     protected void onDetachedFromWindow() {
         panel.animate().cancel();
         handle.animate().cancel();
-        recycleVelocityTracker();
+        cancelHandleGesture();
+        cancelCloseGripGesture();
         super.onDetachedFromWindow();
     }
 
