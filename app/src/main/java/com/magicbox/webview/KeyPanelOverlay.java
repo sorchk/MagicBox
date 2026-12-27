@@ -3,6 +3,8 @@ package com.magicbox.webview;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -11,18 +13,22 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Space;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager2.widget.ViewPager2;
+
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 public final class KeyPanelOverlay extends FrameLayout {
     public interface Listener {
@@ -31,13 +37,22 @@ public final class KeyPanelOverlay extends FrameLayout {
         void onPanelClosed();
     }
 
+    public interface HandlePositionListener {
+        void onHandleCenterChanged(int centerDp);
+    }
+
     private static final int ANIMATION_MS = 200;
+    private static final int ROW_HEIGHT_DP = 48;
+    private static final int PANEL_PADDING_DP = 4;
+    private static final int PANEL_MARGIN_DP = 8;
+    private static final int PAGE_INDICATOR_HEIGHT_DP = 10;
 
     private final int touchSlop;
     private final int minimumFlingVelocity;
-    private final int panelMaxWidth;
     private final int panelMargin;
-    private final int keyViewMinHeight;
+    private final int rowHeight;
+    private final int panelPadding;
+    private final int pageIndicatorHeight;
 
     private final int colorTextPrimary;
     private final int colorTextSecondary;
@@ -45,27 +60,31 @@ public final class KeyPanelOverlay extends FrameLayout {
 
     private final FrameLayout handle;
     private final View handleBar;
-    private final LinearLayout panel;
-    private final ScrollView scrollView;
-    private final LinearLayout keysContainer;
-    private final LinearLayout functionKeysContainer;
-    private final TextView fnKeyView;
-    private final Map<String, TextView> modifierViews = new HashMap<>();
+    private final FrameLayout panel;
+    private final ViewPager2 groupPager;
+    private final LinearLayout pageDots;
+    private final OuterGroupAdapter outerAdapter;
+    private final GroupPagerAdapter[] groupAdapters =
+            new GroupPagerAdapter[KeyPanelCatalog.GROUP_COUNT];
+    private final KeyPanelPageModel.GroupPages[] groupPagesModel =
+            new KeyPanelPageModel.GroupPages[KeyPanelCatalog.GROUP_COUNT];
+    private final int[] groupPages = new int[KeyPanelCatalog.GROUP_COUNT];
+    private final ViewPager2[] groupPagers = new ViewPager2[KeyPanelCatalog.GROUP_COUNT];
 
     private Listener listener;
+    private HandlePositionListener handlePositionListener;
     private boolean available;
     private boolean open;
-    private boolean fnExpanded;
     private int panelWidth;
+    private int currentGroup;
+    private int currentModifiers;
+    private int lastAvailableRows = 1;
+    private KeyPanelSettings settings = KeyPanelSettings.defaults();
+    private Integer savedHandleCenterDp;
 
     private VelocityTracker velocityTracker;
     private float handleDownRawX;
     private boolean handleDragging;
-
-    private float panelSwipeDownX;
-    private float panelSwipeDownY;
-    private boolean panelSwipeTracking;
-    private boolean panelSwipeCaptured;
 
     public KeyPanelOverlay(Context context) {
         this(context, null);
@@ -82,12 +101,12 @@ public final class KeyPanelOverlay extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        float density = getResources().getDisplayMetrics().density;
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         minimumFlingVelocity = ViewConfiguration.get(context).getScaledMinimumFlingVelocity();
-        panelMaxWidth = dp(300);
-        panelMargin = dp(8);
-        keyViewMinHeight = dp(44);
+        panelMargin = dp(PANEL_MARGIN_DP);
+        rowHeight = dp(ROW_HEIGHT_DP);
+        panelPadding = dp(PANEL_PADDING_DP);
+        pageIndicatorHeight = dp(PAGE_INDICATOR_HEIGHT_DP);
         colorTextPrimary = resolveThemeColor(R.attr.mbColorTextPrimary, Color.WHITE);
         colorTextSecondary = resolveThemeColor(R.attr.mbColorTextSecondary, Color.GRAY);
         colorAccent = resolveThemeColor(R.attr.mbColorAccent, Color.WHITE);
@@ -115,12 +134,11 @@ public final class KeyPanelOverlay extends FrameLayout {
                 dp(28), dp(56), Gravity.END | Gravity.CENTER_VERTICAL);
         addView(handle, handleParams);
 
-        panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
+        panel = new FrameLayout(context);
         panel.setBackgroundResource(R.drawable.bg_key_panel);
         panel.setClipToOutline(true);
         panel.setElevation(dp(8));
-        panel.setPadding(dp(12), dp(12), dp(12), dp(8));
+        panel.setPadding(panelPadding, panelPadding, panelPadding, panelPadding);
         panel.setClickable(true);
         panel.setFocusable(false);
         panel.setFocusableInTouchMode(false);
@@ -128,63 +146,79 @@ public final class KeyPanelOverlay extends FrameLayout {
         panel.setOnClickListener(v -> {
         });
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(300), LayoutParams.MATCH_PARENT, Gravity.END | Gravity.CENTER_VERTICAL);
+                0, 0, Gravity.END | Gravity.CENTER_VERTICAL);
         panelParams.setMargins(0, panelMargin, panelMargin, panelMargin);
         addView(panel, panelParams);
 
-        panel.addView(buildHeader(context), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
+            groupAdapters[group] = new GroupPagerAdapter(group);
+        }
+        outerAdapter = new OuterGroupAdapter();
 
-        scrollView = new ScrollView(context);
-        scrollView.setFillViewport(true);
-        scrollView.setFocusable(false);
-        scrollView.setFocusableInTouchMode(false);
-        scrollView.setVerticalScrollBarEnabled(false);
-        scrollView.setClipToPadding(false);
-        panel.addView(scrollView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        groupPager = new ViewPager2(context);
+        groupPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
+        groupPager.setOffscreenPageLimit(KeyPanelCatalog.GROUP_COUNT - 1);
+        groupPager.setFocusable(false);
+        groupPager.setFocusableInTouchMode(false);
+        groupPager.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        groupPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                if (position >= 0 && position < KeyPanelCatalog.GROUP_COUNT) {
+                    currentGroup = position;
+                }
+            }
 
-        keysContainer = new LinearLayout(context);
-        keysContainer.setOrientation(LinearLayout.VERTICAL);
-        keysContainer.setFocusable(false);
-        keysContainer.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        scrollView.addView(keysContainer, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    updateDots();
+                    updatePanelHeight();
+                }
+            }
+        });
+        panel.addView(groupPager, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, 0));
+        groupPager.setAdapter(outerAdapter);
 
-        addKeyRows(keysContainer, KeyPanelCatalog.mainKeys(), 4);
+        pageDots = new LinearLayout(context);
+        pageDots.setOrientation(LinearLayout.HORIZONTAL);
+        pageDots.setGravity(Gravity.CENTER);
+        pageDots.setClickable(false);
+        pageDots.setFocusable(false);
+        pageDots.setFocusableInTouchMode(false);
+        pageDots.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        pageDots.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        panel.addView(pageDots, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                pageIndicatorHeight,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
-        fnKeyView = createKeyView(context, KeyPanelCatalog.fnKey());
-        fnKeyView.setOnClickListener(v -> toggleFunctionKeys());
-        LinearLayout fnRow = new LinearLayout(context);
-        fnRow.setOrientation(LinearLayout.HORIZONTAL);
-        fnRow.setFocusable(false);
-        fnRow.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        fnRow.setPadding(0, dp(3), 0, dp(3));
-        LinearLayout.LayoutParams fnParams = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        fnParams.setMargins(dp(2), dp(2), dp(2), dp(2));
-        fnRow.addView(fnKeyView, fnParams);
-        keysContainer.addView(fnRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        addKeyRows(keysContainer, KeyPanelCatalog.symbolKeys(), 6);
-
-        functionKeysContainer = new LinearLayout(context);
-        functionKeysContainer.setOrientation(LinearLayout.VERTICAL);
-        functionKeysContainer.setFocusable(false);
-        functionKeysContainer.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        functionKeysContainer.setVisibility(GONE);
-        addKeyRows(functionKeysContainer, KeyPanelCatalog.functionKeys(), 6);
-        keysContainer.addView(functionKeysContainer, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        // A little breathing room above the bottom edge of the card.
-        keysContainer.setPadding(0, 0, 0, dp(4));
+        rebuildPages(lastAvailableRows);
         setAvailable(false);
     }
 
     public void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    public void setHandlePositionListener(HandlePositionListener listener) {
+        this.handlePositionListener = listener;
+    }
+
+    public void setPanelSettings(KeyPanelSettings settings, Integer savedHandleCenterDp) {
+        this.savedHandleCenterDp = savedHandleCenterDp;
+        KeyPanelSettings newSettings = settings == null
+                ? KeyPanelSettings.defaults() : settings;
+        boolean changed = !this.settings.equals(newSettings);
+        this.settings = newSettings;
+        if (changed) {
+            applyPanelOpacity();
+            rebuildPages(lastAvailableRows);
+            if (getWidth() > 0) {
+                updatePanelMetrics();
+            }
+        }
     }
 
     public void setAvailable(boolean available) {
@@ -196,7 +230,6 @@ public final class KeyPanelOverlay extends FrameLayout {
             handleDragging = false;
         }
         open = false;
-        resetFunctionKeys();
         if (!available) {
             panel.setVisibility(GONE);
             handle.setVisibility(GONE);
@@ -219,7 +252,6 @@ public final class KeyPanelOverlay extends FrameLayout {
             return;
         }
         open = false;
-        resetFunctionKeys();
         if (panel.getVisibility() != VISIBLE || !animate) {
             finishClose();
             return;
@@ -234,123 +266,56 @@ public final class KeyPanelOverlay extends FrameLayout {
     }
 
     public void setModifiers(int modifiers) {
-        for (Map.Entry<String, TextView> entry : modifierViews.entrySet()) {
-            boolean selected = (modifiers & KeyPanelCatalog.modifierMask(entry.getKey())) != 0;
-            TextView view = entry.getValue();
-            view.setSelected(selected);
-            view.setTextColor(selected ? colorAccent : colorTextPrimary);
+        currentModifiers = modifiers;
+        refreshModifiers();
+    }
+
+    private void applyPanelOpacity() {
+        Drawable background = panel.getBackground();
+        if (background == null) {
+            return;
         }
+        background = background.mutate();
+        background.setAlpha(Math.round((100 - settings.opacity()) / 100f * 255f));
+        panel.setBackground(background);
     }
 
-    private LinearLayout buildHeader(Context context) {
-        LinearLayout header = new LinearLayout(context);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(8));
-
-        LinearLayout titles = new LinearLayout(context);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams titlesParams = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(titles, titlesParams);
-
-        TextView title = new TextView(context);
-        title.setText(R.string.key_panel_title);
-        title.setTextColor(colorTextPrimary);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",
-                android.graphics.Typeface.NORMAL));
-        title.setIncludeFontPadding(false);
-        titles.addView(title);
-
-        TextView hint = new TextView(context);
-        hint.setText(R.string.key_panel_hint);
-        hint.setTextColor(colorTextSecondary);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        hint.setLineSpacing(dp(1), 1f);
-        hint.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hintParams.topMargin = dp(2);
-        titles.addView(hint, hintParams);
-
-        TextView close = new TextView(context);
-        close.setText("×");
-        close.setTextColor(colorTextSecondary);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        close.setGravity(Gravity.CENTER);
-        close.setBackgroundResource(R.drawable.bg_key_cap);
-        close.setContentDescription(context.getString(R.string.key_panel_close));
-        close.setClickable(true);
-        close.setFocusable(false);
-        close.setFocusableInTouchMode(false);
-        close.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(dp(32), dp(32));
-        closeParams.setMarginStart(dp(8));
-        close.setOnClickListener(v -> {
-            if (listener != null) {
-                listener.onPanelClosed();
-            }
-        });
-        header.addView(close, closeParams);
-        return header;
-    }
-
-    private void addKeyRows(LinearLayout parent, List<KeyPanelCatalog.Key> keys, int columns) {
-        int index = 0;
-        while (index < keys.size()) {
-            LinearLayout row = new LinearLayout(getContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setWeightSum(columns);
-            row.setFocusable(false);
-            row.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-            row.setPadding(0, dp(3), 0, dp(3));
-            for (int column = 0; column < columns; column++) {
-                if (index < keys.size()) {
-                    KeyPanelCatalog.Key key = keys.get(index++);
-                    TextView view = createKeyView(getContext(), key);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                    params.setMargins(dp(2), dp(2), dp(2), dp(2));
-                    row.addView(view, params);
-                } else {
-                    Space spacer = new Space(getContext());
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            0, 1, 1f);
-                    params.setMargins(dp(2), 0, dp(2), 0);
-                    row.addView(spacer, params);
+    private void rebuildPages(int availableRows) {
+        for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
+            List<KeyPanelCatalog.Key> ordered = new ArrayList<>();
+            for (String id : settings.order(group)) {
+                KeyPanelCatalog.Key key = KeyPanelCatalog.findById(id);
+                if (key != null) {
+                    ordered.add(key);
                 }
             }
-            parent.addView(row, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            KeyPanelPageModel.GroupPages pages = KeyPanelPageModel.compute(
+                    ordered, settings.columns(group), settings.rows(group), availableRows);
+            groupPagesModel[group] = pages;
+            int page = KeyPanelPageModel.clampPage(groupPages[group], pages.pages.size());
+            groupPages[group] = page;
+            groupAdapters[group].setPages(pages, settings.columns(group));
+            ViewPager2 pager = groupPagers[group];
+            if (pager != null && pager.getAdapter() == groupAdapters[group]
+                    && pager.getCurrentItem() != page) {
+                pager.setCurrentItem(page, false);
+            }
+        }
+        updateDots();
+        updatePanelHeight();
+    }
+
+    private void refreshModifiers() {
+        for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
+            groupAdapters[group].refreshModifiers();
         }
     }
 
-    private TextView createKeyView(Context context, KeyPanelCatalog.Key key) {
-        TextView view = new TextView(context);
-        view.setText(key.label);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        view.setTextColor(colorTextPrimary);
-        view.setGravity(Gravity.CENTER);
-        view.setMinHeight(keyViewMinHeight);
-        view.setPadding(dp(2), dp(6), dp(2), dp(6));
-        view.setBackgroundResource(R.drawable.bg_key_cap);
-        view.setClickable(true);
-        view.setFocusable(false);
-        view.setFocusableInTouchMode(false);
-        view.setSingleLine(true);
-        view.setIncludeFontPadding(false);
-        view.setContentDescription(accessibleLabel(key));
-        if (key.kind == KeyPanelCatalog.Kind.MODIFIER) {
-            modifierViews.put(key.id, view);
-            view.setOnClickListener(v -> dispatchKey(key));
-        } else if (key.kind == KeyPanelCatalog.Kind.FN_TOGGLE) {
-            // Fn is wired by the caller after creation.
-        } else {
-            view.setOnClickListener(v -> dispatchKey(key));
-        }
-        return view;
+    private void applyKeyState(TextView view, KeyPanelCatalog.Key key) {
+        boolean selected = key.kind == KeyPanelCatalog.Kind.MODIFIER
+                && (currentModifiers & KeyPanelCatalog.modifierMask(key.id)) != 0;
+        view.setSelected(selected);
+        view.setTextColor(selected ? colorAccent : colorTextPrimary);
     }
 
     private void dispatchKey(KeyPanelCatalog.Key key) {
@@ -359,18 +324,58 @@ public final class KeyPanelOverlay extends FrameLayout {
         }
     }
 
-    private void toggleFunctionKeys() {
-        fnExpanded = !fnExpanded;
-        functionKeysContainer.setVisibility(fnExpanded ? VISIBLE : GONE);
-        fnKeyView.setSelected(fnExpanded);
-        fnKeyView.setTextColor(fnExpanded ? colorAccent : colorTextPrimary);
+    private void updateDots() {
+        pageDots.removeAllViews();
+        KeyPanelPageModel.GroupPages pages = groupPagesModel[currentGroup];
+        int pageCount = pages == null ? 0 : pages.pages.size();
+        if (pageCount <= 1) {
+            pageDots.setVisibility(GONE);
+            return;
+        }
+        pageDots.setVisibility(VISIBLE);
+        int current = KeyPanelPageModel.clampPage(groupPages[currentGroup], pageCount);
+        for (int i = 0; i < pageCount; i++) {
+            View dot = new View(getContext());
+            GradientDrawable shape = new GradientDrawable();
+            shape.setShape(GradientDrawable.OVAL);
+            shape.setColor(i == current ? colorAccent : colorTextSecondary);
+            if (i != current) {
+                shape.setAlpha(90);
+            }
+            dot.setBackground(shape);
+            dot.setClickable(false);
+            dot.setFocusable(false);
+            dot.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(6), dp(6));
+            params.setMargins(dp(2), 0, dp(2), 0);
+            params.gravity = Gravity.CENTER_VERTICAL;
+            pageDots.addView(dot, params);
+        }
     }
 
-    private void resetFunctionKeys() {
-        fnExpanded = false;
-        functionKeysContainer.setVisibility(GONE);
-        fnKeyView.setSelected(false);
-        fnKeyView.setTextColor(colorTextPrimary);
+    private void updatePanelHeight() {
+        KeyPanelPageModel.GroupPages pages = groupPagesModel[currentGroup];
+        int visibleRows = pages == null ? 1 : Math.max(1, pages.visibleRows);
+        int pageCount = pages == null ? 0 : pages.pages.size();
+        int pagerHeight = visibleRows * rowHeight;
+        ViewGroup.LayoutParams pagerParams = groupPager.getLayoutParams();
+        if (pagerParams != null && pagerParams.height != pagerHeight) {
+            pagerParams.height = pagerHeight;
+            groupPager.setLayoutParams(pagerParams);
+        }
+        int panelHeight = pagerHeight + 2 * panelPadding
+                + (pageCount > 1 ? pageIndicatorHeight : 0);
+        ViewGroup.LayoutParams panelParams = panel.getLayoutParams();
+        if (panelParams != null && panelParams.height != panelHeight) {
+            panelParams.height = panelHeight;
+            panel.setLayoutParams(panelParams);
+        }
+    }
+
+    private int computeAvailableRows(int webAreaHeight) {
+        int available = webAreaHeight - 2 * panelMargin - 2 * panelPadding
+                - pageIndicatorHeight;
+        return Math.max(1, available / rowHeight);
     }
 
     private void toggle() {
@@ -388,11 +393,15 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (!available) {
             return;
         }
+        boolean wasOpen = open;
         updatePanelMetrics();
         panel.animate().cancel();
         if (panel.getVisibility() != VISIBLE) {
             panel.setVisibility(VISIBLE);
             panel.setTranslationX(panelWidth);
+        }
+        if (!wasOpen) {
+            resetPagesForOpen();
         }
         open = true;
         handle.animate().cancel();
@@ -408,6 +417,20 @@ public final class KeyPanelOverlay extends FrameLayout {
         }
     }
 
+    private void resetPagesForOpen() {
+        currentGroup = 0;
+        for (int group = 0; group < KeyPanelCatalog.GROUP_COUNT; group++) {
+            groupPages[group] = 0;
+            ViewPager2 pager = groupPagers[group];
+            if (pager != null) {
+                pager.setCurrentItem(0, false);
+            }
+        }
+        groupPager.setCurrentItem(0, false);
+        updateDots();
+        updatePanelHeight();
+    }
+
     private void finishClose() {
         panel.setTranslationX(panelWidth);
         panel.setVisibility(GONE);
@@ -421,13 +444,21 @@ public final class KeyPanelOverlay extends FrameLayout {
         if (width <= 0) {
             return;
         }
-        int newWidth = Math.min(panelMaxWidth, Math.max(0, width - dp(16)));
+        int availableRows = computeAvailableRows(getHeight());
+        if (availableRows != lastAvailableRows) {
+            lastAvailableRows = availableRows;
+            rebuildPages(availableRows);
+        }
+        int newWidth = Math.max(0, width - dp(16));
         boolean changed = newWidth != panelWidth;
         panelWidth = newWidth;
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
-        if (params.width != newWidth) {
+        if (params.width != newWidth || params.leftMargin != 0
+                || params.topMargin != panelMargin || params.bottomMargin != panelMargin
+                || params.rightMargin != panelMargin
+                || params.gravity != (Gravity.END | Gravity.CENTER_VERTICAL)) {
             params.width = newWidth;
-            params.height = LayoutParams.MATCH_PARENT;
+            params.leftMargin = 0;
             params.topMargin = panelMargin;
             params.bottomMargin = panelMargin;
             params.rightMargin = panelMargin;
@@ -443,62 +474,6 @@ public final class KeyPanelOverlay extends FrameLayout {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         updatePanelMetrics();
-    }
-
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (!open || panel.getVisibility() != VISIBLE) {
-            return false;
-        }
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                panelSwipeTracking = isInPanel(event.getX(), event.getY());
-                panelSwipeDownX = event.getX();
-                panelSwipeDownY = event.getY();
-                panelSwipeCaptured = false;
-                return false;
-            case MotionEvent.ACTION_MOVE:
-                if (panelSwipeTracking && !panelSwipeCaptured) {
-                    float dx = event.getX() - panelSwipeDownX;
-                    float dy = event.getY() - panelSwipeDownY;
-                    float threshold = Math.max(dp(64), panelWidth * 0.25f);
-                    if (dx > touchSlop && dx > Math.abs(dy) * 1.2f && dx > threshold) {
-                        panelSwipeCaptured = true;
-                        if (listener != null) {
-                            listener.onPanelClosed();
-                        }
-                        return true;
-                    }
-                }
-                return false;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                panelSwipeTracking = false;
-                return false;
-            default:
-                return false;
-        }
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        if (panelSwipeCaptured) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                panelSwipeCaptured = false;
-                panelSwipeTracking = false;
-            }
-            return true;
-        }
-        return super.onTouchEvent(event);
-    }
-
-    private boolean isInPanel(float x, float y) {
-        float left = panel.getLeft() + panel.getTranslationX();
-        float right = panel.getRight() + panel.getTranslationX();
-        float top = panel.getTop() + panel.getTranslationY();
-        float bottom = panel.getBottom() + panel.getTranslationY();
-        return x >= left && x <= right && y >= top && y <= bottom;
     }
 
     private boolean onHandleTouch(View view, MotionEvent event) {
@@ -559,11 +534,15 @@ public final class KeyPanelOverlay extends FrameLayout {
 
     private void beginHandleDrag() {
         handleDragging = true;
+        boolean wasOpen = open;
         updatePanelMetrics();
         panel.animate().cancel();
         panel.setVisibility(VISIBLE);
         panel.setTranslationX(panelWidth);
         open = true;
+        if (!wasOpen) {
+            resetPagesForOpen();
+        }
     }
 
     private void recycleVelocityTracker() {
@@ -631,8 +610,6 @@ public final class KeyPanelOverlay extends FrameLayout {
                 return "上一页";
             case "pgdn":
                 return "下一页";
-            case "fn":
-                return "功能键开关";
             default:
                 if (key.kind == KeyPanelCatalog.Kind.SYMBOL) {
                     return "符号 " + key.label;
@@ -641,6 +618,210 @@ public final class KeyPanelOverlay extends FrameLayout {
                     return key.label + " 键";
                 }
                 return key.label;
+        }
+    }
+
+    private static final class GroupPagerHolder extends RecyclerView.ViewHolder {
+        final ViewPager2 pager;
+        int group = -1;
+
+        GroupPagerHolder(ViewPager2 pager) {
+            super(pager);
+            this.pager = pager;
+        }
+    }
+
+    private final class OuterGroupAdapter extends RecyclerView.Adapter<GroupPagerHolder> {
+        @Override
+        public int getItemCount() {
+            return KeyPanelCatalog.GROUP_COUNT;
+        }
+
+        @Override
+        public GroupPagerHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            ViewPager2 pager = new ViewPager2(parent.getContext());
+            pager.setOrientation(ViewPager2.ORIENTATION_HORIZONTAL);
+            pager.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            pager.setFocusable(false);
+            pager.setFocusableInTouchMode(false);
+            pager.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            GroupPagerHolder holder = new GroupPagerHolder(pager);
+            pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+                @Override
+                public void onPageSelected(int position) {
+                    int group = holder.group;
+                    if (group < 0 || group >= KeyPanelCatalog.GROUP_COUNT) {
+                        return;
+                    }
+                    groupPages[group] = position;
+                    if (group == currentGroup) {
+                        updateDots();
+                    }
+                }
+            });
+            return holder;
+        }
+
+        @Override
+        public void onBindViewHolder(GroupPagerHolder holder, int position) {
+            int group = position;
+            int previous = holder.group;
+            if (previous >= 0 && previous != group && groupPagers[previous] == holder.pager) {
+                groupPagers[previous] = null;
+            }
+            GroupPagerAdapter adapter = groupAdapters[group];
+            int page = KeyPanelPageModel.clampPage(groupPages[group], adapter.getItemCount());
+            holder.group = group;
+            groupPages[group] = page;
+            groupPagers[group] = holder.pager;
+            if (holder.pager.getAdapter() != adapter) {
+                holder.pager.setAdapter(adapter);
+            }
+            if (holder.pager.getCurrentItem() != page) {
+                holder.pager.setCurrentItem(page, false);
+            }
+        }
+
+        @Override
+        public void onViewRecycled(GroupPagerHolder holder) {
+            int group = holder.group;
+            if (group >= 0 && group < KeyPanelCatalog.GROUP_COUNT
+                    && groupPagers[group] == holder.pager) {
+                groupPagers[group] = null;
+            }
+            holder.group = -1;
+        }
+    }
+
+    private static final class GroupPageHolder extends RecyclerView.ViewHolder {
+        final RecyclerView gridView;
+        KeyGridAdapter gridAdapter;
+
+        GroupPageHolder(RecyclerView gridView) {
+            super(gridView);
+            this.gridView = gridView;
+        }
+    }
+
+    private final class GroupPagerAdapter extends RecyclerView.Adapter<GroupPageHolder> {
+        private final int group;
+        private final Set<KeyGridAdapter> liveGridAdapters = new LinkedHashSet<>();
+        private KeyPanelPageModel.GroupPages pages;
+        private int columns = 10;
+
+        GroupPagerAdapter(int group) {
+            this.group = group;
+        }
+
+        void setPages(KeyPanelPageModel.GroupPages pages, int columns) {
+            this.pages = pages;
+            this.columns = columns;
+            liveGridAdapters.clear();
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getItemCount() {
+            return pages == null ? 0 : pages.pages.size();
+        }
+
+        @Override
+        public GroupPageHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            RecyclerView gridView = new RecyclerView(parent.getContext());
+            gridView.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            gridView.setFocusable(false);
+            gridView.setFocusableInTouchMode(false);
+            gridView.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            gridView.setClipToPadding(false);
+            gridView.setOverScrollMode(OVER_SCROLL_NEVER);
+            return new GroupPageHolder(gridView);
+        }
+
+        @Override
+        public void onBindViewHolder(GroupPageHolder holder, int position) {
+            if (pages == null || position < 0 || position >= pages.pages.size()) {
+                return;
+            }
+            if (holder.gridAdapter != null) {
+                liveGridAdapters.remove(holder.gridAdapter);
+            }
+            holder.gridView.setLayoutManager(
+                    new GridLayoutManager(holder.gridView.getContext(), columns));
+            KeyGridAdapter adapter = new KeyGridAdapter(pages.pages.get(position));
+            holder.gridView.setAdapter(adapter);
+            holder.gridAdapter = adapter;
+            liveGridAdapters.add(adapter);
+        }
+
+        @Override
+        public void onViewRecycled(GroupPageHolder holder) {
+            if (holder.gridAdapter != null) {
+                liveGridAdapters.remove(holder.gridAdapter);
+                holder.gridAdapter = null;
+            }
+            holder.gridView.setAdapter(null);
+        }
+
+        void refreshModifiers() {
+            for (KeyGridAdapter adapter : new ArrayList<>(liveGridAdapters)) {
+                adapter.notifyDataSetChanged();
+            }
+        }
+    }
+
+    private static final class KeyViewHolder extends RecyclerView.ViewHolder {
+        final TextView textView;
+
+        KeyViewHolder(TextView textView) {
+            super(textView);
+            this.textView = textView;
+        }
+    }
+
+    private final class KeyGridAdapter extends RecyclerView.Adapter<KeyViewHolder> {
+        private final List<KeyPanelCatalog.Key> keys;
+
+        KeyGridAdapter(List<KeyPanelCatalog.Key> keys) {
+            this.keys = keys;
+        }
+
+        @Override
+        public int getItemCount() {
+            return keys.size();
+        }
+
+        @Override
+        public KeyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            TextView view = new TextView(parent.getContext());
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, rowHeight);
+            params.setMargins(dp(2), 0, dp(2), 0);
+            view.setLayoutParams(params);
+            view.setTextColor(colorTextPrimary);
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            view.setAutoSizeTextTypeUniformWithConfiguration(
+                    6, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+            view.setGravity(Gravity.CENTER);
+            view.setPadding(dp(2), 0, dp(2), 0);
+            view.setBackgroundResource(R.drawable.bg_key_cap);
+            view.setClickable(true);
+            view.setFocusable(false);
+            view.setFocusableInTouchMode(false);
+            view.setSingleLine(true);
+            view.setIncludeFontPadding(false);
+            return new KeyViewHolder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(KeyViewHolder holder, int position) {
+            KeyPanelCatalog.Key key = keys.get(position);
+            TextView view = holder.textView;
+            view.setText(key.label);
+            view.setContentDescription(accessibleLabel(key));
+            view.setOnClickListener(v -> dispatchKey(key));
+            applyKeyState(view, key);
         }
     }
 }

@@ -42,9 +42,6 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         if (!attached || key == null) {
             return;
         }
-        if (key.kind == KeyPanelCatalog.Kind.FN_TOGGLE) {
-            return;
-        }
         if (!host.canShowPanel()) {
             hardInterrupt();
             refreshAvailability();
@@ -338,6 +335,14 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
                 return KeyEvent.KEYCODE_ESCAPE;
             case TAB:
                 return KeyEvent.KEYCODE_TAB;
+            case ENTER:
+                return KeyEvent.KEYCODE_ENTER;
+            case BACKSPACE:
+                return KeyEvent.KEYCODE_DEL;
+            case SPACE:
+                return KeyEvent.KEYCODE_SPACE;
+            case CONTEXT_MENU:
+                return KeyEvent.KEYCODE_MENU;
             case HOME:
                 return KeyEvent.KEYCODE_MOVE_HOME;
             case END:

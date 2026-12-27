@@ -5,14 +5,14 @@ import java.util.Collections;
 import java.util.List;
 
 public final class KeyPanelCatalog {
-    public enum Kind { MODIFIER, NORMAL, SYMBOL, FUNCTION, FN_TOGGLE }
+    public enum Kind { MODIFIER, NORMAL, SYMBOL, FUNCTION }
 
     public enum Action {
         CTRL, ALT, SHIFT, CMD,
         ESC, TAB, ENTER, BACKSPACE, SPACE, CONTEXT_MENU,
         HOME, END, LEFT, UP, DOWN, RIGHT,
         DELETE_FORWARD, INSERT, PAGE_UP, PAGE_DOWN,
-        SYMBOL, FUNCTION, FN_TOGGLE
+        SYMBOL, FUNCTION
     }
 
     public static final class Key {
@@ -35,30 +35,9 @@ public final class KeyPanelCatalog {
             "<", ">", "-", "_", "=", "+", "?", "\\"
     };
 
-    private static final List<Key> MAIN = Collections.unmodifiableList(Arrays.asList(
-            key("ctrl", "Ctrl", Kind.MODIFIER, Action.CTRL),
-            key("alt", "Alt", Kind.MODIFIER, Action.ALT),
-            key("shift", "Shift", Kind.MODIFIER, Action.SHIFT),
-            key("cmd", "Cmd", Kind.MODIFIER, Action.CMD),
-            key("esc", "Esc", Kind.NORMAL, Action.ESC),
-            key("tab", "Tab", Kind.NORMAL, Action.TAB),
-            key("home", "Home", Kind.NORMAL, Action.HOME),
-            key("end", "End", Kind.NORMAL, Action.END),
-            key("left", "←", Kind.NORMAL, Action.LEFT),
-            key("up", "↑", Kind.NORMAL, Action.UP),
-            key("down", "↓", Kind.NORMAL, Action.DOWN),
-            key("right", "→", Kind.NORMAL, Action.RIGHT),
-            key("del", "Del", Kind.NORMAL, Action.DELETE_FORWARD),
-            key("insert", "Insert", Kind.NORMAL, Action.INSERT),
-            key("pgup", "PgUp", Kind.NORMAL, Action.PAGE_UP),
-            key("pgdn", "PgDn", Kind.NORMAL, Action.PAGE_DOWN)
-    ));
-
     private static final List<Key> SYMBOLS = buildSymbols();
 
     private static final List<Key> FUNCTIONS = buildFunctions();
-
-    private static final Key FN = key("fn", "Fn", Kind.FN_TOGGLE, Action.FN_TOGGLE);
 
     public static final int GROUP_FUNCTION = 0;
     public static final int GROUP_SYMBOL = 1;
@@ -111,22 +90,6 @@ public final class KeyPanelCatalog {
             keys[i] = key("f" + number, "F" + number, Kind.FUNCTION, Action.FUNCTION);
         }
         return Collections.unmodifiableList(Arrays.asList(keys));
-    }
-
-    public static List<Key> mainKeys() {
-        return MAIN;
-    }
-
-    public static List<Key> symbolKeys() {
-        return SYMBOLS;
-    }
-
-    public static List<Key> functionKeys() {
-        return FUNCTIONS;
-    }
-
-    public static Key fnKey() {
-        return FN;
     }
 
     public static List<Key> groupKeys(int group) {
