@@ -38,6 +38,8 @@ public final class KeyPanelOverlay extends FrameLayout {
     public interface Listener {
         void onKey(KeyPanelCatalog.Key key);
 
+        void onPanelOpened();
+
         void onPanelClosed();
     }
 
@@ -536,6 +538,9 @@ public final class KeyPanelOverlay extends FrameLayout {
             resetPagesForOpen();
         }
         open = true;
+        if (!wasOpen) {
+            notifyPanelOpened();
+        }
         handle.animate().cancel();
         handle.setVisibility(GONE);
         if (animate) {
@@ -548,6 +553,12 @@ public final class KeyPanelOverlay extends FrameLayout {
             panel.setTranslationX(0f);
         }
         updateGestureExclusion();
+    }
+
+    private void notifyPanelOpened() {
+        if (listener != null) {
+            listener.onPanelOpened();
+        }
     }
 
     private void resetPagesForOpen() {
@@ -908,6 +919,7 @@ public final class KeyPanelOverlay extends FrameLayout {
         open = true;
         if (!wasOpen) {
             resetPagesForOpen();
+            notifyPanelOpened();
         }
         updateGestureExclusion();
     }

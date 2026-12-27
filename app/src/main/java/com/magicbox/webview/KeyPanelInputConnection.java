@@ -14,12 +14,12 @@ public class KeyPanelInputConnection extends InputConnectionWrapper {
     private final WebView webView;
     private final MainActivity owner;
 
-    private boolean visibleComposition;
-    private CharSequence heldText;
-    private int heldCursor;
-    private int pendingUpModifierMask;
-    private int pendingUpKeyCode = -1;
-    private boolean swallowNextKeyUp;
+    private volatile boolean visibleComposition;
+    private volatile CharSequence heldText;
+    private volatile int heldCursor;
+    private volatile int pendingUpModifierMask;
+    private volatile int pendingUpKeyCode = -1;
+    private volatile boolean swallowNextKeyUp;
 
     public KeyPanelInputConnection(
             WebView webView, InputConnection target, MainActivity owner) {

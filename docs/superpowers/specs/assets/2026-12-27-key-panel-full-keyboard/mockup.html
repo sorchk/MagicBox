@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --panel: #E9EDF2;
+    --key: #FFFFFF;
+    --ink: #0F172A;
+    --hint: #6B7280;
+    --accent: #2563EB;
+    --full-accent: #22D3EE;
+    --accent-surface: #DBEAFE;
+    --bg-deep: #0B1220;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1080px;
+    min-height: 1460px;
+    background:
+      radial-gradient(900px 540px at 50% -8%, #1B2B45 0%, rgba(27,43,69,0) 72%),
+      radial-gradient(760px 520px at 92% 102%, #14243B 0%, rgba(20,36,59,0) 70%),
+      var(--bg-deep);
+    font-family: "Noto Sans CJK SC", "Noto Sans", sans-serif;
+    color: #E2E8F0;
+  }
+  .board {
+    width: 1080px;
+    height: 1460px;
+    padding: 38px 0 30px;
+    position: relative;
+  }
+  .header { padding: 0 48px; }
+  .brand {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 5px;
+    color: #60A5FA;
+    line-height: 22px;
+  }
+  h1 {
+    margin: 9px 0 6px;
+    font-size: 40px;
+    line-height: 50px;
+    letter-spacing: 0.5px;
+    color: #F8FAFC;
+    font-weight: 700;
+  }
+  .sub {
+    margin: 0;
+    font-size: 22px;
+    line-height: 34px;
+    color: #94A3B8;
+    font-weight: 400;
+  }
+  .state-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 48px;
+    margin: 24px 0 11px;
+    height: 34px;
+  }
+  .state-head.second { margin-top: 24px; }
+  .state-title {
+    font-size: 27px;
+    font-weight: 700;
+    color: #F8FAFC;
+    line-height: 34px;
+    letter-spacing: 0.2px;
+  }
+  .state-title .num {
+    display: inline-block;
+    width: 38px;
+    font-size: 19px;
+    color: #60A5FA;
+    letter-spacing: 1px;
+    font-weight: 700;
+    vertical-align: 3px;
+  }
+  .state-meta {
+    font-size: 18px;
+    color: #7F8CA3;
+    line-height: 26px;
+  }
+  .panel {
+    width: 1032px;
+    height: 504px;
+    margin: 0 auto;
+    position: relative;
+    border-radius: 54px;
+    background: var(--panel);
+    box-shadow:
+      0 28px 72px rgba(0, 0, 0, 0.42),
+      0 8px 22px rgba(0, 0, 0, 0.24);
+    padding: 18px 24px;
+    overflow: visible;
+  }
+  .panel::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: -20px;
+    width: 18px;
+    height: 108px;
+    border-radius: 999px;
+    background: var(--full-accent);
+    opacity: 0.92;
+    z-index: 4;
+  }
+  .grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 18px;
+    background: var(--full-accent);
+    opacity: 0.92;
+    z-index: 3;
+  }
+  .grip.left { left: 0; border-radius: 54px 0 0 54px; }
+  .grip.right { right: 0; border-radius: 0 54px 54px 0; }
+  .rows {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    z-index: 2;
+  }
+  .row {
+    display: flex;
+    gap: 12px;
+    height: 108px;
+    min-height: 108px;
+    align-items: stretch;
+  }
+  .row.center { justify-content: center; }
+  .key {
+    background: var(--key);
+    border-radius: 24px;
+    height: 108px;
+    min-width: 0;
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+    font-weight: 700;
+    font-size: 34px;
+    line-height: 1;
+    position: relative;
+    user-select: none;
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.05);
+    font-family: "Noto Sans CJK SC", "Noto Sans", sans-serif;
+  }
+  .key.fixed { flex: 0 0 87.6px; }
+  .key.w15 { flex: 1.5 1 0; }
+  .key.w125 { flex: 1.25 1 0; }
+  .key svg { display: block; }
+  .key.icon { font-size: 0; }
+  .key.two {
+    justify-content: flex-end;
+    padding-bottom: 20px;
+    font-size: 35px;
+  }
+  .key.two .hint {
+    position: absolute;
+    top: 11px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 21px;
+    line-height: 24px;
+    font-weight: 500;
+    color: var(--hint);
+  }
+  .key.mod { font-size: 30px; }
+  .key.util { font-size: 26px; font-weight: 700; letter-spacing: 0.1px; }
+  .key.arrow { font-size: 38px; font-weight: 500; }
+  .key.arrow.two {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding-bottom: 0;
+    font-size: 32px;
+  }
+  .key.arrow.two .hint {
+    position: static;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--hint);
+  }
+  .key.util.two {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding-bottom: 0;
+    font-size: 26px;
+  }
+  .key.util.two .hint {
+    position: static;
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--hint);
+  }
+  .key.right-mod::after {
+    content: "R";
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .key.instant::after {
+    content: "瞬时";
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .key.active {
+    background: var(--accent-surface);
+    color: var(--accent);
+    box-shadow:
+      inset 0 0 0 3px var(--accent),
+      0 1px 0 rgba(15, 23, 42, 0.05);
+  }
+  .key.active .hint { color: var(--accent); }
+  .row4 .ctrl { flex: 1.15 1 0; }
+  .row4 .cmd { flex: 1.15 1 0; }
+  .row4 .alt { flex: 1.15 1 0; }
+  .row4 .space { flex: 3.0 1 0; }
+  .row4 .fn { flex: 1.15 1 0; }
+  .row4 .menu { flex: 1.15 1 0; }
+  .row4 .enter { flex: 1.35 1 0; }
+  .footer {
+    margin: 22px auto 0;
+    width: 1032px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(148, 163, 184, 0.075);
+    border-radius: 999px;
+    padding: 7px 15px;
+    font-size: 17px;
+    line-height: 22px;
+    color: #B9C5D8;
+    white-space: nowrap;
+  }
+  .note {
+    margin: 16px auto 0;
+    width: 1032px;
+    text-align: center;
+    font-size: 16px;
+    line-height: 24px;
+    color: #718096;
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="header">
+    <div class="brand">MAGICBOX</div>
+    <h1>全键盘 · 键位效果预览</h1>
+    <div class="sub">新全键盘独立悬浮：亮青色手柄/边条；与旧面板各自开关、可同时显示。</div>
+  </div>
+
+  <div class="state-head">
+    <div class="state-title"><span class="num">01</span>字母层</div>
+    <div class="state-meta">默认打开时显示，Fn 未选中；长按字母=大写；双击 Shift=Caps Lock</div>
+  </div>
+  <div class="panel" id="letter-panel">
+    <div class="grip left"></div>
+    <div class="grip right"></div>
+    <div class="rows"></div>
+  </div>
+
+  <div class="state-head second">
+    <div class="state-title"><span class="num">02</span>Fn 层</div>
+    <div class="state-meta">数字 + 32 符号 + 导航；Ctrl/Shift/Alt=右，Cmd=瞬时；再按 Fn 返回</div>
+  </div>
+  <div class="panel" id="fn-panel">
+    <div class="grip left"></div>
+    <div class="grip right"></div>
+    <div class="rows"></div>
+  </div>
+
+  <div class="footer">
+    <div class="chip">字母层 Ctrl/Alt/Cmd/Shift：一次性修饰</div>
+    <div class="chip">Fn 层 Ctrl/Shift/Alt：右侧修饰；Cmd 瞬时</div>
+    <div class="chip">Del 长按 Ins；Menu = 菜单</div>
+  </div>
+  <div class="note">注：123 已移除；逗号、句号移至 Fn 层；字母长按大写，Fn 字符键长按取上方字符；长按 ←/→=Home/End，↑/↓=PgUp/PgDn；Del 长按=Insert；双击 Shift=Caps Lock。</div>
+</div>
+
+<script>
+  const SVG = {
+    shift: `<svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12,3.5L3.5,12H8V20.5H16V12H20.5Z"/></svg>`,
+    backspace: `<svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M22,3H7C6.31,3 5.77,3.35 5.41,3.88L0,12L5.41,20.11C5.77,20.64 6.31,21 7,21H22C23.1,21 24,20.1 24,19V5C24,3.9 23.1,3 22,3ZM19,15.59L17.59,17L14,13.41L10.41,17L9,15.59L12.59,12L9,8.41L10.41,7L14,10.59L17.59,7L19,8.41L15.41,12L19,15.59Z"/></svg>`,
+    enter: `<svg width="50" height="50" viewBox="0 0 24 24" fill="currentColor"><path d="M19,7V11H5.83L9.41,7.41L8,6L2,12L8,18L9.41,16.59L5.83,13H21V7Z"/></svg>`,
+    cmd: `<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8,8H16V16H8ZM6,3.17A2.83,2.83 0 1,1 6,8.83A2.83,2.83 0 1,1 6,3.17ZM18,3.17A2.83,2.83 0 1,1 18,8.83A2.83,2.83 0 1,1 18,3.17ZM18,15.17A2.83,2.83 0 1,1 18,20.83A2.83,2.83 0 1,1 18,15.17ZM6,15.17A2.83,2.83 0 1,1 6,20.83A2.83,2.83 0 1,1 6,15.17Z"/></svg>`,
+    space: `<svg width="78" height="78" viewBox="0 0 24 24" fill="currentColor"><path d="M18,9V13H6V9H4V15H20V9Z"/></svg>`
+  };
+
+  function makeKey(spec) {
+    const el = document.createElement('div');
+    el.className = 'key';
+    if (spec.cls) el.classList.add(...spec.cls.split(' '));
+    if (spec.center) {
+      el.classList.add('fixed');
+    }
+    if (spec.icon) {
+      el.classList.add('icon');
+      el.innerHTML = SVG[spec.icon];
+    } else if (spec.hint !== undefined) {
+      el.classList.add('two');
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = spec.hint;
+      const main = document.createElement('div');
+      main.textContent = spec.main;
+      el.appendChild(hint);
+      el.appendChild(main);
+    } else {
+      el.textContent = spec.main;
+    }
+    return el;
+  }
+
+  function makeRow(specs, rowClass) {
+    const row = document.createElement('div');
+    row.className = 'row' + (rowClass ? ' ' + rowClass : '');
+    specs.forEach(s => row.appendChild(makeKey(s)));
+    return row;
+  }
+
+  function controlRow(fnActive) {
+    return makeRow([
+      { main: 'Ctrl', cls: 'mod ctrl' + (fnActive ? ' right-mod' : '') },
+      { main: 'Alt', cls: 'mod alt' + (fnActive ? ' right-mod' : '') },
+      { icon: 'cmd', cls: 'cmd' + (fnActive ? ' instant' : '') },
+      { icon: 'space', cls: 'space' },
+      { main: 'Fn', cls: 'mod fn' + (fnActive ? ' active' : '') },
+      { main: 'Menu', cls: 'util menu' },
+      { icon: 'enter', cls: 'enter' }
+    ], 'row4');
+  }
+
+  function renderLetter() {
+    const rows = document.querySelector('#letter-panel .rows');
+    rows.appendChild(makeRow('QWERTYUIOP'.split('').map(main => ({ main }))));
+    rows.appendChild(makeRow('ASDFGHJKL'.split('').map(main => ({ main, center: true })), 'center'));
+    rows.appendChild(makeRow([
+      { icon: 'shift', cls: 'w15' },
+      ...'ZXCVBNM'.split('').map(main => ({ main })),
+      { icon: 'backspace', cls: 'w15' }
+    ]));
+    rows.appendChild(controlRow(false));
+  }
+
+  function renderFn() {
+    const rows = document.querySelector('#fn-panel .rows');
+    const digits = '1234567890'.split('');
+    const digitHints = '!@#$%^&*()'.split('');
+    rows.appendChild(makeRow(digits.map((main, i) => ({ main, hint: digitHints[i] }))));
+    const pairs = [
+      ['`', '~'], ['-', '_'], ['=', '+'], ['[', '{'], [']', '}'],
+      ['\\', '|'], [';', ':'], ["'", '"'], [',', '<'], ['.', '>']
+    ];
+    rows.appendChild(makeRow(pairs.map(([main, hint]) => ({ main, hint }))));
+    rows.appendChild(makeRow([
+      { icon: 'shift', cls: 'w125 right-mod' },
+      { main: '/', hint: '?' },
+      { main: 'Tab', cls: 'util' },
+      { main: 'Esc', cls: 'util' },
+      { main: '←', hint: 'Home', cls: 'arrow' },
+      { main: '→', hint: 'End', cls: 'arrow' },
+      { main: '↑', hint: 'PgUp', cls: 'arrow' },
+      { main: '↓', hint: 'PgDn', cls: 'arrow' },
+      { main: 'Del', hint: 'Ins', cls: 'util' },
+      { icon: 'backspace', cls: 'w125' }
+    ]));
+    rows.appendChild(controlRow(true));
+  }
+
+  renderLetter();
+  renderFn();
+</script>
+</body>
+</html>

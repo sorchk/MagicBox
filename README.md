@@ -26,18 +26,24 @@ removed. It has no Netcatty runtime dependency.
   with a blue border while keeping its current badge. Each saved service can
   belong to several groups at once: the edit dialog selects groups with
   auto-wrapping plain-text tags (click a tag to select it, click again to
-  deselect), a service appears under every group it belongs to, and searching
-  matches any of its group names. Group emoji are no longer displayed or stored;
+  deselect), a small plus button at the end of the tag list opens the
+  new-group dialog, a service appears under every group it belongs to, and
+  searching matches any of its group names. Group emoji are no longer displayed or stored;
   old backups containing the legacy `server_group_emojis` field still import
   with that field ignored. Each saved service also stores its favorite flag,
   groups, last opened time and open count; old single-group saved data loads as
   one group with defaults. A kept server's row in the center shows its keep
   time and, when hidden, idle time.
+- The top-bar gear opens the edit dialog of the currently selected service
+  (when no service is selected it falls back to the system settings dialog).
+  The quick switcher's bottom button row has a **系统设置** (system settings)
+  button that opens the app lock, keyboard settings, and backup/restore dialog.
 - Each saved service has its own WebView profile, so two services pointing to
   the same address keep separate cookies, cache, localStorage, IndexedDB and
   service workers; signing in as a different account in one service does not
   affect the other. The add/edit dialog of an existing service shows a
-  **本地数据** (local data) section with a **清除本地数据** (clear local data)
+  **本地数据** (local data) section under **高级设置** (advanced settings) with
+  a **清除本地数据** (clear local data)
   button that wipes only that service's login state, cookies, cache and web
   data. If it is the service currently shown, the page reloads signed out; for
   any other service its page is released and loads empty the next time it is
@@ -73,6 +79,14 @@ removed. It has no Netcatty runtime dependency.
 - The shell UI (top bar, server list, edit and delete dialogs) is in Chinese and
   uses a custom rounded style in light and dark variants instead of the platform
   defaults.
+- The add/edit service dialog keeps the name, address, group, **显示模式**
+  (display mode) and **会话保持** (session keep) fields visible, and collects
+  **信任自签名证书** (trust self-signed certificates) and the **本地数据**
+  (local data) controls into a **高级设置** (advanced settings) section. That
+  section is collapsed by default and expands or collapses when its header is
+  tapped; it starts collapsed again every time the dialog is opened. The edit
+  dialog omits helper descriptions below its title, group tags and local-data
+  heading; new groups are added with a small plus button after the last tag.
 - Supports switching between light, dark and system-following themes from the
   top-bar theme button; the shell UI and system bars update together. The
   system option follows Android's day/night resources, and WebView algorithmic
@@ -103,6 +117,33 @@ removed. It has no Netcatty runtime dependency.
   is edited in a grid that mirrors the configured column count: long press a key
   and drag it to another cell, and each move is saved immediately. The
   right-edge handle that opens the panel is 6dp wide with a 40dp touch area.
+- Adds an independent floating full keyboard that is mutually exclusive with
+  the original key panel: opening either one closes the other. While the new
+  panel is open, the system input method is not allowed to become the input
+  target and any visible system keyboard is hidden; closing it restores normal
+  system keyboard behavior, and the original panel never suppresses the system
+  keyboard. The WebView also stops reporting itself as a text editor while the
+  panel is open, and if a WebView/IME combination still shows the system
+  keyboard it is hidden again immediately. It has a fixed four-row layout: a QWERTY letter layer
+  and an Fn layer with digits, 32 standard half-width symbols, Tab/Esc/Del,
+  four directional keys and right-side Ctrl/Shift/Alt modifiers. Its bottom row
+  contains Ctrl, Alt, Cmd, Space, Fn, Menu and Enter; the 123 key is removed and
+  comma/period move to the Fn layer. The Fn-layer Cmd sends one momentary Meta
+  press/release instead of staying latched. Long-press left/right/up/down for
+  Home/End/PgUp/PgDn, long-press Del for Insert, and double-tap Shift for Caps
+  Lock. Long-pressing a letter in the letter layer outputs its uppercase form;
+  in the Fn layer, long-pressing a character key outputs the character shown
+  above it. The new panel has its own cyan handle and close grips, its own
+  handle position preference (default one third of the available height), uses
+  the same available screen width as the original panel, and does not change
+  the original panel's groups, layout or input behavior.
+- The system settings dialog (opened from the quick switcher) provides
+  independent **全键盘** (full keyboard) and **功能键盘** (function keyboard)
+  switches. Each switch controls only its own keyboard: when enabled, that
+  keyboard's right-edge handle is shown and the panel can be opened; when
+  disabled, the handle is hidden and the panel cannot be opened. Both switches
+  can be turned on or off separately or together, and changes are saved
+  immediately and persist across restarts.
 - Adds `MagicBoxShell/1.0` to the WebView user agent so a web app can detect the
   shell if it needs to.
 - Each saved server has a **信任自签名证书** (trust self-signed certificates)

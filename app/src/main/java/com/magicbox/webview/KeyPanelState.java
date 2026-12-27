@@ -9,31 +9,31 @@ public final class KeyPanelState {
 
     private int modifiers;
 
-    public int modifiers() {
+    public synchronized int modifiers() {
         return modifiers;
     }
 
-    public boolean has(int modifiers) {
+    public synchronized boolean has(int modifiers) {
         return (this.modifiers & modifiers) == modifiers;
     }
 
-    public boolean hasAny() {
+    public synchronized boolean hasAny() {
         return modifiers != 0;
     }
 
-    public void toggle(int modifier) {
+    public synchronized void toggle(int modifier) {
         if (modifier == CTRL || modifier == ALT || modifier == SHIFT || modifier == CMD) {
             modifiers ^= modifier;
         }
     }
 
-    public int consume() {
+    public synchronized int consume() {
         int result = modifiers;
         modifiers = 0;
         return result;
     }
 
-    public void clear() {
+    public synchronized void clear() {
         modifiers = 0;
     }
 }

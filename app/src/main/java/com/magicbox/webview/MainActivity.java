@@ -15,6 +15,7 @@ import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.fingerprint.FingerprintManager;
 import android.net.Uri;
@@ -42,7 +43,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStructure;
+import android.view.ViewTreeObserver;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.autofill.AutofillManager;
 import android.view.inputmethod.EditorInfo;
@@ -204,9 +208,13 @@ public class MainActivity extends Activity {
     private final Runnable pageLoadingFadeRunnable = this::fadeOutPageLoading;
     private KeyPanelOverlay keyPanelOverlay;
     private KeyPanelController keyPanelController;
+    private FullKeyPanelOverlay fullKeyPanelOverlay;
+    private FullKeyPanelController fullKeyPanelController;
     private KeyPanelSettingsStore keyPanelSettingsStore;
     private boolean keyPanelForeground = true;
     private boolean keyPanelSystemModalActive;
+    private boolean fullKeyPanelImeSuppressed;
+    private ViewTreeObserver.OnGlobalLayoutListener fullKeyPanelImeWatcher;
     private String autofillGuardScript;
     private String pageZoomAdaptScript;
     private String pageDesktopViewportScript;
@@ -308,11 +316,54 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean canShowPanel() {
-                return canShowKeyPanel();
+                return canShowKeyPanel()
+                        && keyPanelSettingsStore.isFunctionKeyboardEnabled();
+            }
+
+            @Override
+            public void onPanelOpened() {
+                if (fullKeyPanelController != null) {
+                    fullKeyPanelController.closeForOtherPanel();
+                }
             }
         }, keyPanelOverlay);
         keyPanelOverlay.setHandlePositionListener(
                 centerDp -> keyPanelSettingsStore.setHandleCenterDp(centerDp));
+        fullKeyPanelOverlay = findViewById(R.id.fullKeyPanelOverlay);
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.detach();
+            fullKeyPanelController = null;
+        }
+        if (fullKeyPanelOverlay != null) {
+            fullKeyPanelController = new FullKeyPanelController(
+                    new FullKeyPanelController.Host() {
+                        @Override
+                        public WebView activeWebView() {
+                            return activeWebView;
+                        }
+
+                        @Override
+                        public boolean canShowPanel() {
+                            return canShowKeyPanel()
+                                    && keyPanelSettingsStore.isFullKeyboardEnabled();
+                        }
+
+                        @Override
+                        public void onPanelOpened() {
+                            if (keyPanelController != null) {
+                                keyPanelController.closeForOtherPanel();
+                            }
+                            setFullKeyPanelImeSuppressed(true);
+                        }
+
+                        @Override
+                        public void onPanelClosed() {
+                            setFullKeyPanelImeSuppressed(false);
+                        }
+                    }, fullKeyPanelOverlay);
+            fullKeyPanelOverlay.setHandlePositionListener(
+                    centerDp -> keyPanelSettingsStore.setFullKeyPanelHandleCenterDp(centerDp));
+        }
         applyKeyPanelSettings();
         appliedDarkTheme = isCurrentThemeDark();
         applySystemBarAppearance();
@@ -320,7 +371,7 @@ public class MainActivity extends Activity {
         serverSelector.setOnClickListener(view -> showServerPicker());
         themeButton.setOnClickListener(view -> showThemeDialog());
         refreshButton.setOnClickListener(view -> refreshActivePage());
-        settingsButton.setOnClickListener(view -> showSettingsDialog());
+        settingsButton.setOnClickListener(view -> showCurrentServerEditDialog());
         bindAppLockOverlay();
     }
 
@@ -329,21 +380,108 @@ public class MainActivity extends Activity {
         if (keyPanelController != null) {
             keyPanelController.refreshAvailability();
         }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.refreshAvailability();
+        }
     }
 
     private void applyKeyPanelSettings() {
-        if (keyPanelOverlay == null || keyPanelSettingsStore == null) {
+        if (keyPanelSettingsStore == null) {
             return;
         }
-        keyPanelOverlay.setPanelSettings(
-                keyPanelSettingsStore.load(),
-                keyPanelSettingsStore.getHandleCenterDp());
+        if (keyPanelOverlay != null) {
+            keyPanelOverlay.setPanelSettings(
+                    keyPanelSettingsStore.load(),
+                    keyPanelSettingsStore.getHandleCenterDp());
+        }
+        if (fullKeyPanelOverlay != null) {
+            fullKeyPanelOverlay.setHandleCenterDp(
+                    keyPanelSettingsStore.getFullKeyPanelHandleCenterDp());
+        }
+    }
+
+    private void setFullKeyPanelImeSuppressed(boolean suppressed) {
+        fullKeyPanelImeSuppressed = suppressed;
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        if (suppressed) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            hideSystemImeForFullKeyPanel(window);
+            installFullKeyPanelImeWatcher(window);
+        } else {
+            removeFullKeyPanelImeWatcher();
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        }
+    }
+
+    /**
+     * 部分 WebView/输入法组合会在已有输入连接时绕过窗口标志再次弹出系统输入法。
+     * 全键盘打开期间监听布局变化，一旦系统输入法重新出现就立即隐藏。
+     */
+    private void installFullKeyPanelImeWatcher(Window window) {
+        if (fullKeyPanelImeWatcher != null) {
+            return;
+        }
+        View decor = window.getDecorView();
+        fullKeyPanelImeWatcher = () -> {
+            if (fullKeyPanelImeSuppressed && isSystemImeVisible(decor)) {
+                hideSystemImeForFullKeyPanel(window);
+            }
+        };
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(fullKeyPanelImeWatcher);
+    }
+
+    private void removeFullKeyPanelImeWatcher() {
+        if (fullKeyPanelImeWatcher == null) {
+            return;
+        }
+        Window window = getWindow();
+        if (window != null) {
+            View decor = window.getDecorView();
+            ViewTreeObserver observer = decor.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(fullKeyPanelImeWatcher);
+            }
+        }
+        fullKeyPanelImeWatcher = null;
+    }
+
+    private boolean isSystemImeVisible(View decor) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets insets = decor.getRootWindowInsets();
+            return insets != null && insets.isVisible(WindowInsets.Type.ime());
+        }
+        Rect visibleFrame = new Rect();
+        decor.getWindowVisibleDisplayFrame(visibleFrame);
+        int rootHeight = decor.getRootView().getHeight();
+        return rootHeight > 0 && rootHeight - visibleFrame.bottom > rootHeight / 5;
+    }
+
+    private void hideSystemImeForFullKeyPanel(Window window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller =
+                    window.getDecorView().getWindowInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.ime());
+                return;
+            }
+        }
+        InputMethodManager imm =
+                (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(window.getDecorView().getWindowToken(), 0);
+        }
     }
 
     private void beginKeyPanelSystemModal() {
         keyPanelSystemModalActive = true;
         if (keyPanelController != null) {
             keyPanelController.onModalUiShown();
+        }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.onModalUiShown();
         }
     }
 
@@ -521,6 +659,10 @@ public class MainActivity extends Activity {
             keyPanelController.detach();
             keyPanelController = null;
         }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.detach();
+            fullKeyPanelController = null;
+        }
         dismissActiveDialogs();
         cancelFingerprintAuth(false);
         for (ServerPage page : profileWebViews.values()) {
@@ -605,8 +747,13 @@ public class MainActivity extends Activity {
         if (page == null) {
             return;
         }
-        if (page.webView == activeWebView && keyPanelController != null) {
-            keyPanelController.onPageSwitch();
+        if (page.webView == activeWebView) {
+            if (keyPanelController != null) {
+                keyPanelController.onPageSwitch();
+            }
+            if (fullKeyPanelController != null) {
+                fullKeyPanelController.onPageSwitch();
+            }
         }
         detachWebView(page.root);
         detachWebView(page.webView);
@@ -690,6 +837,9 @@ public class MainActivity extends Activity {
         }
         if (keyPanelController != null) {
             keyPanelController.onPageSwitch();
+        }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.onPageSwitch();
         }
         expireIdleSessions();
         ServerPage page = profileWebViews.get(profile.id);
@@ -953,6 +1103,9 @@ public class MainActivity extends Activity {
                 super.onPageStarted(view, url, favicon);
                 if (view == activeWebView && keyPanelController != null) {
                     keyPanelController.onActivePageStarted();
+                }
+                if (view == activeWebView && fullKeyPanelController != null) {
+                    fullKeyPanelController.onActivePageStarted();
                 }
                 if (view instanceof AutofillWebView) {
                     ((AutofillWebView) view).setPasswordFieldFocused(false);
@@ -1501,6 +1654,14 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public boolean onCheckIsTextEditor() {
+            if (fullKeyPanelImeSuppressed) {
+                return false;
+            }
+            return super.onCheckIsTextEditor();
+        }
+
+        @Override
         public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
             InputConnection target = super.onCreateInputConnection(outAttrs);
             if (target == null) {
@@ -1935,6 +2096,7 @@ public class MainActivity extends Activity {
         TextView empty = dialog.findViewById(R.id.switcherEmptyView);
         LinearLayout filterBar = dialog.findViewById(R.id.switcherFilterBar);
         Button manageAllButton = dialog.findViewById(R.id.manageAllServersButton);
+        Button systemSettingsButton = dialog.findViewById(R.id.systemSettingsButton);
         Button closeButton = dialog.findViewById(R.id.closeSwitcherButton);
 
         final QuickSwitchAdapter adapter = new QuickSwitchAdapter(dialog, list, empty, filterBar);
@@ -1980,6 +2142,10 @@ public class MainActivity extends Activity {
         manageAllButton.setOnClickListener(view -> {
             dialog.dismiss();
             showServerCenterDialog();
+        });
+        systemSettingsButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            showSettingsDialog();
         });
         root.setOnClickListener(view -> dialog.dismiss());
         root.addOnLayoutChangeListener((v, left, top, right, bottom,
@@ -2746,6 +2912,15 @@ public class MainActivity extends Activity {
         showEditServerDialog(profile, null);
     }
 
+    private void showCurrentServerEditDialog() {
+        ServerProfile selected = getSelectedProfile();
+        if (selected == null) {
+            showSettingsDialog();
+        } else {
+            showEditServerDialog(selected);
+        }
+    }
+
     private void showEditServerDialog(
             final ServerProfile profile, final ServerEditListener listener) {
         final Dialog dialog = createStyledDialog(R.layout.dialog_edit_server);
@@ -2758,21 +2933,25 @@ public class MainActivity extends Activity {
                 dialog.findViewById(R.id.trustSelfSignedCheckbox);
         View sessionTimeoutGroup = dialog.findViewById(R.id.sessionTimeoutGroup);
         Spinner sessionTimeoutSpinner = dialog.findViewById(R.id.sessionTimeoutSpinner);
-        Spinner pageScrollSpinner = dialog.findViewById(R.id.pageScrollSpinner);
+        FlowLayout pageScrollModeList = dialog.findViewById(R.id.pageScrollModeList);
         FlowLayout groupList = dialog.findViewById(R.id.serverGroupList);
         Button deleteButton = dialog.findViewById(R.id.deleteServerButton);
-        Button addNewGroupButton = dialog.findViewById(R.id.addNewGroupButton);
         Button cancelButton = dialog.findViewById(R.id.cancelEditServerButton);
         Button saveButton = dialog.findViewById(R.id.saveServerButton);
         View localWebDataGroup = dialog.findViewById(R.id.localWebDataGroup);
-        TextView serverLocalDataHelper = dialog.findViewById(R.id.serverLocalDataHelper);
         Button clearServerDataButton = dialog.findViewById(R.id.clearServerDataButton);
         TextView serverLocalDataUnsupported =
                 dialog.findViewById(R.id.serverLocalDataUnsupported);
+        View advancedSettingsToggle = dialog.findViewById(R.id.advancedSettingsToggle);
+        View advancedSettingsContainer = dialog.findViewById(R.id.advancedSettingsContainer);
+        View advancedSettingsArrow = dialog.findViewById(R.id.advancedSettingsArrow);
 
         title.setText(profile == null ? R.string.server_add_title : R.string.server_edit_title);
-        subtitle.setText(
-                profile == null ? R.string.server_add_subtitle : R.string.server_edit_subtitle);
+        if (profile == null) {
+            subtitle.setText(R.string.server_add_subtitle);
+        } else {
+            subtitle.setVisibility(View.GONE);
+        }
         if (profile != null) {
             nameInput.setText(profile.name);
             urlInput.setText(profile.url);
@@ -2781,13 +2960,11 @@ public class MainActivity extends Activity {
             deleteButton.setVisibility(View.VISIBLE);
             localWebDataGroup.setVisibility(View.VISIBLE);
             if (supportsMultiProfile()) {
-                serverLocalDataHelper.setVisibility(View.VISIBLE);
                 clearServerDataButton.setVisibility(View.VISIBLE);
                 serverLocalDataUnsupported.setVisibility(View.GONE);
                 clearServerDataButton.setOnClickListener(
                         view -> showClearServerDataConfirmation(profile));
             } else {
-                serverLocalDataHelper.setVisibility(View.GONE);
                 clearServerDataButton.setVisibility(View.GONE);
                 serverLocalDataUnsupported.setVisibility(View.VISIBLE);
             }
@@ -2802,27 +2979,63 @@ public class MainActivity extends Activity {
         sessionTimeoutSpinner.setAdapter(timeoutAdapter);
         sessionTimeoutSpinner.setSelection(
                 SessionTimeoutPolicy.indexOf(initialTimeoutMinutes), false);
-        ArrayAdapter<CharSequence> pageScrollAdapter = ArrayAdapter.createFromResource(
-                this, R.array.page_scroll_options, android.R.layout.simple_spinner_item);
-        pageScrollAdapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item);
-        pageScrollSpinner.setAdapter(pageScrollAdapter);
-        pageScrollSpinner.setSelection(
+        final int[] selectedPageScrollMode = {
                 PageScrollMode.indexOf(
-                        profile == null ? PageScrollMode.MODE_DEFAULT : profile.pageScrollMode),
-                false);
+                        profile == null ? PageScrollMode.MODE_DEFAULT : profile.pageScrollMode)
+        };
+        String[] pageScrollOptions =
+                getResources().getStringArray(R.array.page_scroll_options);
+        final List<TextView> pageScrollModeTags = new ArrayList<>();
+        for (int mode = 0; mode < pageScrollOptions.length; mode += 1) {
+            final int tagMode = PageScrollMode.modeAt(mode);
+            TextView tagView = new TextView(this, null, 0, R.style.MagicBoxFilterChip);
+            tagView.setText(pageScrollOptions[mode]);
+            tagView.setGravity(Gravity.CENTER);
+            tagView.setSingleLine(false);
+            tagView.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            boolean selected = tagMode == selectedPageScrollMode[0];
+            tagView.setSelected(selected);
+            tagView.setContentDescription(pageScrollOptions[mode]);
+            tagView.setClickable(true);
+            tagView.setFocusable(true);
+            applyFilterChipStyle(tagView, selected);
+            tagView.setOnClickListener(view -> {
+                selectedPageScrollMode[0] = tagMode;
+                for (TextView tag : pageScrollModeTags) {
+                    boolean isSelected = tag == view;
+                    tag.setSelected(isSelected);
+                    applyFilterChipStyle(tag, isSelected);
+                }
+            });
+            pageScrollModeList.addView(tagView);
+            pageScrollModeTags.add(tagView);
+        }
         updateSessionTimeoutVisibility(keepSessionCheckbox, sessionTimeoutGroup);
         keepSessionCheckbox.setOnCheckedChangeListener(
                 (buttonView, isChecked) ->
                         updateSessionTimeoutVisibility(
                                 keepSessionCheckbox, sessionTimeoutGroup));
+        advancedSettingsToggle.setOnClickListener(view -> {
+            boolean expanded =
+                    advancedSettingsContainer.getVisibility() == View.VISIBLE;
+            advancedSettingsContainer.setVisibility(expanded ? View.GONE : View.VISIBLE);
+            advancedSettingsArrow.setRotation(expanded ? 0f : 180f);
+            advancedSettingsToggle.setContentDescription(getString(
+                    expanded
+                            ? R.string.server_advanced_settings_expand
+                            : R.string.server_advanced_settings_collapse));
+        });
 
         final List<ServerGroupTag> groupTags = new ArrayList<>();
+        ImageButton addGroupButton = createAddGroupButton();
+        groupList.addView(addGroupButton);
         for (String group : ServerCatalog.groups(profiles)) {
             boolean selected = profile != null && profile.groups.contains(group);
-            addServerGroupTag(groupList, groupTags, group, selected);
+            addServerGroupTag(groupList, groupTags, group, selected, addGroupButton);
         }
-        addNewGroupButton.setOnClickListener(view -> {
+        addGroupButton.setOnClickListener(view -> {
             List<String> currentGroupNames = new ArrayList<>();
             for (ServerGroupTag tag : groupTags) {
                 currentGroupNames.add(tag.group);
@@ -2838,7 +3051,7 @@ public class MainActivity extends Activity {
                 if (existing != null) {
                     setServerGroupTagSelected(existing, true);
                 } else {
-                    addServerGroupTag(groupList, groupTags, group, true);
+                    addServerGroupTag(groupList, groupTags, group, true, addGroupButton);
                 }
             });
         });
@@ -2868,8 +3081,7 @@ public class MainActivity extends Activity {
             long keepSessionTimeoutMinutes =
                     SessionTimeoutPolicy.minutesAt(
                             sessionTimeoutSpinner.getSelectedItemPosition());
-            int pageScrollMode =
-                    PageScrollMode.modeAt(pageScrollSpinner.getSelectedItemPosition());
+            int pageScrollMode = selectedPageScrollMode[0];
             List<String> selectedGroups = new ArrayList<>();
             for (ServerGroupTag tag : groupTags) {
                 if (tag.view.isSelected()) {
@@ -2938,7 +3150,8 @@ public class MainActivity extends Activity {
     }
 
     private void addServerGroupTag(
-            FlowLayout list, List<ServerGroupTag> tags, String group, boolean selected) {
+            FlowLayout list, List<ServerGroupTag> tags, String group, boolean selected,
+            View addButton) {
         TextView tagView = new TextView(this, null, 0, R.style.MagicBoxFilterChip);
         tagView.setText(group);
         tagView.setGravity(Gravity.CENTER);
@@ -2955,8 +3168,29 @@ public class MainActivity extends Activity {
             view.setSelected(nextSelected);
             applyFilterChipStyle((TextView) view, nextSelected);
         });
-        list.addView(tagView);
+        int insertIndex = list.indexOfChild(addButton);
+        if (insertIndex < 0) {
+            insertIndex = list.getChildCount();
+        }
+        list.addView(tagView, insertIndex);
         tags.add(new ServerGroupTag(group, tagView));
+    }
+
+    private ImageButton createAddGroupButton() {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(R.drawable.ic_add);
+        button.setImageTintList(ColorStateList.valueOf(
+                resolveThemeColor(R.attr.mbColorTextSecondary)));
+        button.setBackgroundResource(R.drawable.bg_filter_chip);
+        button.setContentDescription(getString(R.string.server_group_new_title));
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int size = Math.round(32 * getResources().getDisplayMetrics().density);
+        button.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(0);
+        int padding = Math.round(7 * getResources().getDisplayMetrics().density);
+        button.setPadding(padding, padding, padding, padding);
+        return button;
     }
 
     private void setServerGroupTagSelected(ServerGroupTag tag, boolean selected) {
@@ -3274,6 +3508,9 @@ public class MainActivity extends Activity {
             if (keyPanelController != null) {
                 keyPanelController.onModalUiShown();
             }
+            if (fullKeyPanelController != null) {
+                fullKeyPanelController.onModalUiShown();
+            }
         });
         dialog.setOnDismissListener(dismissed -> {
             activeDialogs.remove(dialog);
@@ -3489,6 +3726,9 @@ public class MainActivity extends Activity {
         appPausedAt = 0L;
         if (keyPanelController != null) {
             keyPanelController.onModalUiShown();
+        }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.onModalUiShown();
         }
         cancelFingerprintAuth(false);
         clearLockOverlay();
@@ -3813,17 +4053,43 @@ public class MainActivity extends Activity {
         final Switch passwordSwitch = dialog.findViewById(R.id.passwordSwitch);
         final Switch patternSwitch = dialog.findViewById(R.id.patternSwitch);
         final Switch fingerprintSwitch = dialog.findViewById(R.id.fingerprintSwitch);
+        final Switch fullKeyboardSwitch = dialog.findViewById(R.id.fullKeyboardSwitch);
+        final Switch functionKeyboardSwitch =
+                dialog.findViewById(R.id.functionKeyboardSwitch);
         final Spinner backgroundGraceSpinner =
                 dialog.findViewById(R.id.backgroundGraceSpinner);
         Button keyboardSettingsButton = dialog.findViewById(R.id.keyboardSettingsButton);
         Button backupRestoreButton = dialog.findViewById(R.id.backupRestoreButton);
         Button closeButton = dialog.findViewById(R.id.closeSettingsButton);
         final boolean[] syncing = {false};
+        final boolean[] keyboardSyncing = {false};
 
         setSwitchChecked(passwordSwitch, appLockStore.hasPassword(), syncing);
         setSwitchChecked(patternSwitch, appLockStore.hasPattern(), syncing);
         setSwitchChecked(
                 fingerprintSwitch, appLockStore.isFingerprintEnabled(), syncing);
+        setSwitchChecked(
+                fullKeyboardSwitch,
+                keyPanelSettingsStore.isFullKeyboardEnabled(),
+                keyboardSyncing);
+        setSwitchChecked(
+                functionKeyboardSwitch,
+                keyPanelSettingsStore.isFunctionKeyboardEnabled(),
+                keyboardSyncing);
+        fullKeyboardSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (keyboardSyncing[0]) {
+                return;
+            }
+            keyPanelSettingsStore.setFullKeyboardEnabled(isChecked);
+            refreshKeyPanelAvailability();
+        });
+        functionKeyboardSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (keyboardSyncing[0]) {
+                return;
+            }
+            keyPanelSettingsStore.setFunctionKeyboardEnabled(isChecked);
+            refreshKeyPanelAvailability();
+        });
         ArrayAdapter<CharSequence> graceAdapter = ArrayAdapter.createFromResource(
                 this, R.array.app_lock_grace_options, android.R.layout.simple_spinner_item);
         graceAdapter.setDropDownViewResource(
@@ -4559,6 +4825,9 @@ public class MainActivity extends Activity {
     }
 
     private void handleBackPressed() {
+        if (fullKeyPanelController != null && fullKeyPanelController.handleBackPressed()) {
+            return;
+        }
         if (keyPanelController != null && keyPanelController.handleBackPressed()) {
             return;
         }
@@ -4595,6 +4864,9 @@ public class MainActivity extends Activity {
         if (keyPanelController != null) {
             keyPanelController.onHostResumed();
         }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.onHostResumed();
+        }
     }
 
     @Override
@@ -4602,6 +4874,9 @@ public class MainActivity extends Activity {
         keyPanelForeground = false;
         if (keyPanelController != null) {
             keyPanelController.onHostPaused();
+        }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.onHostPaused();
         }
         super.onPause();
         cancelFingerprintAuth(true);
@@ -4685,9 +4960,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        removeFullKeyPanelImeWatcher();
         if (keyPanelController != null) {
             keyPanelController.detach();
             keyPanelController = null;
+        }
+        if (fullKeyPanelController != null) {
+            fullKeyPanelController.detach();
+            fullKeyPanelController = null;
         }
         cancelFingerprintAuth(false);
         dismissActiveDialogs();

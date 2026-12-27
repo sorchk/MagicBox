@@ -25,12 +25,12 @@
     <string name="server_empty_recent">还没有最近使用的服务</string>
     <string name="server_quick_empty_hint">输入名称或地址搜索</string>
     <string name="server_quick_manage">管理服务</string>
+    <string name="system_settings_entry">系统设置</string>
     <string name="server_name_hint">例如：家庭服务</string>
     <string name="server_name_label">名称</string>
     <string name="server_url_label">访问地址</string>
     <string name="server_url_helper">填写要访问的 Web 地址，支持 http:// 和 https://</string>
-    <string name="server_page_scroll">网页显示</string>
-    <string name="server_page_scroll_helper">默认保持现有行为；自由缩放会把页面按桌面宽度展开并开启双指缩放，可缩小查看整页；桌面宽屏强制桌面版 UA，固定按 1280 宽的桌面版布局渲染，不缩放，整页由外层容器的常显滚动条滚动。</string>
+    <string name="server_page_scroll">显示模式</string>
     <string-array name="page_scroll_options">
         <item>默认</item>
         <item>自由缩放</item>
@@ -79,7 +79,6 @@
     <string name="server_add_subtitle">输入要访问的 Web 地址</string>
     <string name="server_edit">编辑</string>
     <string name="server_edit_title">编辑服务</string>
-    <string name="server_edit_subtitle">修改服务名称或访问地址</string>
     <string name="server_save">保存</string>
     <string name="server_cancel">取消</string>
     <string name="server_close">关闭</string>
@@ -96,7 +95,6 @@
     <string name="server_ungrouped">未分组</string>
     <string name="server_web_profile_binding_failed">该服务无法隔离数据，建议更新 Android System WebView</string>
     <string name="server_local_data_title">本地数据</string>
-    <string name="server_local_data_helper">只清除该服务的登录态、Cookie、缓存和网页数据，不影响其他服务</string>
     <string name="server_clear_local_data">清除本地数据</string>
     <string name="server_local_data_unsupported">当前系统 WebView 不支持按服务隔离数据，无法单独清除该服务的数据</string>
     <string name="server_clear_data_title">清除本地数据？</string>
@@ -104,12 +102,13 @@
     <string name="server_clear_data_confirm">清除</string>
     <string name="server_clear_data_done">已清除本地数据</string>
     <string name="server_group_label">分组（可多选）</string>
-    <string name="server_group_multi_helper">点击分组标签选择，可多选；再次点击取消</string>
-    <string name="server_group_new">新建分组…</string>
     <string name="server_group_new_title">新建分组</string>
     <string name="server_group_name_hint">分组名称</string>
     <string name="server_group_reserved">分组名不能使用“全部”“收藏”“常用”“最近”或“未分组”</string>
     <string name="server_group_too_long">分组名不能超过 20 个字符</string>
+    <string name="server_advanced_settings">高级设置</string>
+    <string name="server_advanced_settings_expand">高级设置，点击展开</string>
+    <string name="server_advanced_settings_collapse">高级设置，点击收起</string>
     <string name="load_failed">无法加载页面：%1$s</string>
     <string name="choose_file">选择文件</string>
     <string name="download_started">开始下载：%1$s</string>
@@ -121,8 +120,8 @@
     <string name="keepalive_title">MagicBox 正在保持连接</string>
     <string name="keepalive_text">正在后台保持网页连接。</string>
     <string name="settings_button_description">设置</string>
-    <string name="settings_title">设置</string>
-    <string name="settings_subtitle">应用锁与安全选项</string>
+    <string name="settings_title">系统设置</string>
+    <string name="settings_subtitle">应用锁、键盘开关与安全选项</string>
     <string name="app_lock_timeout_note">离开应用超过设定时间后会重新锁定；短暂切换不会立即锁定。</string>
     <string name="app_lock_background_grace_title">后台锁定宽限</string>
     <string name="app_lock_background_grace_helper">离开应用超过该时间后重新锁定，默认 1 分钟。</string>
@@ -175,6 +174,9 @@
     <string name="app_lock_unlock_fingerprint_busy">正在验证指纹…</string>
     <string name="key_panel_close">关闭功能键面板</string>
     <string name="key_panel_handle">打开功能键面板</string>
+    <string name="full_key_panel_handle">打开全键盘</string>
+    <string name="full_key_panel_close">关闭全键盘</string>
+    <string name="full_key_panel_badge_instant">瞬时</string>
     <string name="key_panel_key_modifier">%1$s 修饰键</string>
     <string name="key_panel_key_esc">Esc 键</string>
     <string name="key_panel_key_tab">Tab 键</string>
@@ -197,6 +199,10 @@
     <string name="keyboard_settings_entry">键盘设置</string>
     <string name="keyboard_settings_title">键盘设置</string>
     <string name="keyboard_settings_subtitle">调整面板底色透明度、每组每行键数和最多显示行数，修改会立即保存。</string>
+    <string name="keyboard_switches_title">键盘开关</string>
+    <string name="keyboard_full_switch_title">全键盘</string>
+    <string name="keyboard_function_switch_title">功能键盘</string>
+    <string name="keyboard_switches_helper">开启后显示对应键盘的右侧呼出手柄，关闭后不显示；两个开关可分别控制，也可同时全开或全关，修改会立即保存。</string>
     <string name="keyboard_opacity_title">面板底色透明度</string>
     <string name="keyboard_opacity_value">%1$d%%</string>
     <string name="keyboard_group_function">功能</string>

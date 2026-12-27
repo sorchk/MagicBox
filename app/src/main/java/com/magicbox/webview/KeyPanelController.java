@@ -1,5 +1,7 @@
 package com.magicbox.webview;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -12,6 +14,8 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         KeyPanelInputConnection activeInputConnection();
 
         boolean canShowPanel();
+
+        void onPanelOpened();
     }
 
     private static final class KeySpec {
@@ -27,6 +31,7 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
     private final Host host;
     private final KeyPanelOverlay overlay;
     private final KeyPanelState state = new KeyPanelState();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean attached = true;
     private boolean lastAvailable;
 
@@ -63,6 +68,25 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         state.clear();
         syncOverlayModifiers();
         overlay.close(true);
+    }
+
+    @Override
+    public void onPanelOpened() {
+        if (!attached) {
+            return;
+        }
+        state.clear();
+        syncOverlayModifiers();
+        host.onPanelOpened();
+    }
+
+    /** 由新全键盘调用：两者互斥，新面板打开时关闭旧面板。 */
+    public void closeForOtherPanel() {
+        if (!attached || !overlay.isOpen()) {
+            return;
+        }
+        hardInterrupt();
+        overlay.close(false);
     }
 
     public boolean handleBackPressed() {
@@ -181,14 +205,17 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         }
         int modifiers = state.consume();
         syncOverlayModifiers();
-        if (!host.canShowPanel()) {
-            return false;
-        }
         KeySpec spec = mapCharacter(c);
         if (spec == null) {
             return false;
         }
-        return sendKeyPair(spec.keyCode, spec.requiresShift, modifiers);
+        if (isMainThread()) {
+            return sendKeyPair(spec.keyCode, spec.requiresShift, modifiers);
+        }
+        // Android 15+ 的输入法回调可能运行在 InputConnectionHandlerThread 上，
+        // 派发按键与面板视图更新都必须回到主线程。
+        mainHandler.post(() -> sendKeyPair(spec.keyCode, spec.requiresShift, modifiers));
+        return true;
     }
 
     /**
@@ -201,10 +228,11 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
         }
         int modifiers = state.consume();
         syncOverlayModifiers();
-        if (!host.canShowPanel()) {
-            return false;
+        if (isMainThread()) {
+            return sendKeyPair(keyCode, false, modifiers);
         }
-        return sendKeyPair(keyCode, false, modifiers);
+        mainHandler.post(() -> sendKeyPair(keyCode, false, modifiers));
+        return true;
     }
 
     public static int metaStateForModifiers(int modifiers) {
@@ -302,11 +330,20 @@ public final class KeyPanelController implements KeyPanelOverlay.Listener {
             input.discardHeldComposition();
         }
         state.clear();
-        overlay.setModifiers(0);
+        syncOverlayModifiers();
     }
 
     private void syncOverlayModifiers() {
-        overlay.setModifiers(state.modifiers());
+        int modifiers = state.modifiers();
+        if (isMainThread()) {
+            overlay.setModifiers(modifiers);
+        } else {
+            mainHandler.post(() -> overlay.setModifiers(modifiers));
+        }
+    }
+
+    private static boolean isMainThread() {
+        return Looper.myLooper() == Looper.getMainLooper();
     }
 
     private boolean sendKeyPair(int keyCode, boolean requiresShift, int modifiers) {

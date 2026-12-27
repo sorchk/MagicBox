@@ -14,6 +14,12 @@ public final class KeyPanelSettingsStore {
     private static final String KEY_ORDER_PREFIX = "key_panel_order_";
     private static final String KEY_OPACITY = "key_panel_opacity";
     private static final String KEY_HANDLE_CENTER_DP = "key_panel_handle_center_dp";
+    private static final String KEY_FULL_HANDLE_CENTER_DP =
+            "key_panel_full_handle_center_dp";
+    private static final String KEY_FUNCTION_KEYBOARD_ENABLED =
+            "key_panel_function_keyboard_enabled";
+    private static final String KEY_FULL_KEYBOARD_ENABLED =
+            "key_panel_full_keyboard_enabled";
 
     private final SharedPreferences prefs;
 
@@ -71,6 +77,42 @@ public final class KeyPanelSettingsStore {
     public void setHandleCenterDp(int centerDp) {
         prefs.edit()
                 .putInt(KEY_HANDLE_CENTER_DP, centerDp)
+                .apply();
+    }
+
+    /** 独立全键盘使用自己的手柄位置，不覆盖旧面板的位置。 */
+    public Integer getFullKeyPanelHandleCenterDp() {
+        if (!prefs.contains(KEY_FULL_HANDLE_CENTER_DP)) {
+            return null;
+        }
+        return prefs.getInt(KEY_FULL_HANDLE_CENTER_DP, 0);
+    }
+
+    public void setFullKeyPanelHandleCenterDp(int centerDp) {
+        prefs.edit()
+                .putInt(KEY_FULL_HANDLE_CENTER_DP, centerDp)
+                .apply();
+    }
+
+    /** 功能键盘（旧按键面板）是否启用；关闭后隐藏其呼出手柄且不可打开。 */
+    public boolean isFunctionKeyboardEnabled() {
+        return prefs.getBoolean(KEY_FUNCTION_KEYBOARD_ENABLED, true);
+    }
+
+    public void setFunctionKeyboardEnabled(boolean enabled) {
+        prefs.edit()
+                .putBoolean(KEY_FUNCTION_KEYBOARD_ENABLED, enabled)
+                .apply();
+    }
+
+    /** 全键盘是否启用；关闭后隐藏其呼出手柄且不可打开。 */
+    public boolean isFullKeyboardEnabled() {
+        return prefs.getBoolean(KEY_FULL_KEYBOARD_ENABLED, true);
+    }
+
+    public void setFullKeyboardEnabled(boolean enabled) {
+        prefs.edit()
+                .putBoolean(KEY_FULL_KEYBOARD_ENABLED, enabled)
                 .apply();
     }
 
