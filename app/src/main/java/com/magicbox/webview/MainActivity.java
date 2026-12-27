@@ -573,6 +573,7 @@ public class MainActivity extends Activity {
         page.webView.destroy();
         if (activeWebView == page.webView) {
             activeWebView = null;
+            resetPageLoading();
             refreshKeyPanelAvailability();
         }
     }
@@ -603,7 +604,11 @@ public class MainActivity extends Activity {
         if (profile == null) {
             return;
         }
-        resetPageLoading();
+        ServerPage page = profileWebViews.get(profile.id);
+        boolean sameProfile = profile.id.equals(selectedProfileId);
+        if (!sameProfile || page == null || forceReload) {
+            resetPageLoading();
+        }
         if (keyPanelController != null) {
             keyPanelController.onPageSwitch();
         }
@@ -611,7 +616,6 @@ public class MainActivity extends Activity {
         String previousId = selectedProfileId;
         WebView previousActive = activeWebView;
         String targetUrl = TextUtils.isEmpty(initialUrl) ? profile.url : initialUrl;
-        ServerPage page = profileWebViews.get(profile.id);
         if (page == null) {
             page = createPage(profile);
             profileWebViews.put(profile.id, page);
@@ -1560,6 +1564,7 @@ public class MainActivity extends Activity {
             selectedProfileId = profiles.isEmpty() ? "" : profiles.get(0).id;
             if (profiles.isEmpty()) {
                 activeWebView = null;
+                resetPageLoading();
                 updateServerSelector();
             } else {
                 showProfile(profiles.get(0), false);
@@ -2910,6 +2915,7 @@ public class MainActivity extends Activity {
             showProfile(selected, true);
         } else {
             activeWebView = null;
+            resetPageLoading();
             updateServerSelector();
             refreshKeyPanelAvailability();
         }
