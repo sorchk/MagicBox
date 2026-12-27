@@ -61,6 +61,7 @@ import android.webkit.SslErrorHandler;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebStorage;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -81,6 +82,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebStorageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayOutputStream;
@@ -112,6 +115,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SERVER_PROFILES = "server_profiles";
     private static final String KEY_SELECTED_PROFILE = "selected_server_id";
     private static final String KEY_THEME_MODE = "theme_mode";
+    private static final String WEB_PROFILE_TAG = "MagicBoxProfile";
     private static final String STATE_WEBVIEW_URL = "webview_url";
     private static final String THEME_SYSTEM = "system";
     private static final String THEME_LIGHT = "light";
@@ -186,6 +190,7 @@ public class MainActivity extends Activity {
     private final Handler idleHandler = new Handler(Looper.getMainLooper());
     private final Runnable idleTimeoutRunnable = this::expireIdleSessions;
     private String selectedProfileId = "";
+    private boolean profilesLoadIncomplete;
     private String lastOpenedProfileId = "";
     private View serverSelector;
     private TextView serverNameView;
@@ -235,10 +240,14 @@ public class MainActivity extends Activity {
     private TextView lockPatternHint;
     private Button unlockFingerprintButton;
     private TextView lockFingerprintHint;
+    private ServerWebData serverWebData;
+    private boolean webProfileBindingWarningShown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        serverWebData = new ServerWebData(new ServerWebDataStore(
+                getSharedPreferences(ServerWebDataStore.PREFS_NAME, MODE_PRIVATE)));
         keyPanelSettingsStore = new KeyPanelSettingsStore(prefs);
         applySavedTheme();
         super.onCreate(savedInstanceState);
@@ -248,7 +257,11 @@ public class MainActivity extends Activity {
         if (appLockStore.hasAnyLockMethod()) {
             lockApp();
         }
-        loadServerProfiles();
+        boolean profilesLoaded = loadServerProfiles();
+        if (profilesLoaded) {
+            cleanupOrphanProfiles();
+        }
+        clearLegacyDefaultProfileOnce();
         updateServerSelector();
 
         boolean restoredWebState = restoreWebState(savedInstanceState);
@@ -606,6 +619,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void discardServerWebData(ServerProfile profile) {
+        releaseWebView(profile.id);
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        String previous = serverWebData.rotateGeneration(profile.id);
+        try {
+            if (!ProfileStore.getInstance().deleteProfile(previous)) {
+                Log.w(WEB_PROFILE_TAG, "删除服务旧 WebView Profile 返回失败，留待下次启动重试: " + previous);
+            }
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "删除服务旧 WebView Profile 失败: " + previous, error);
+        }
+    }
+
+    private void clearServerWebData(ServerProfile profile) {
+        discardServerWebData(profile);
+        if (profile.id.equals(selectedProfileId)) {
+            showProfile(profile, true);
+        } else {
+            scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+        }
+    }
+
+    private void showClearServerDataConfirmation(final ServerProfile profile) {
+        final Dialog confirm = createStyledDialog(R.layout.dialog_confirm_delete);
+        TextView title = confirm.findViewById(R.id.confirmDeleteTitle);
+        TextView message = confirm.findViewById(R.id.confirmDeleteMessage);
+        Button cancelButton = confirm.findViewById(R.id.cancelDeleteButton);
+        Button clearButton = confirm.findViewById(R.id.confirmDeleteButton);
+        title.setText(R.string.server_clear_data_title);
+        message.setText(getString(R.string.server_clear_data_message, profile.name));
+        cancelButton.setText(R.string.server_cancel);
+        clearButton.setText(R.string.server_clear_data_confirm);
+        cancelButton.setOnClickListener(view -> confirm.dismiss());
+        clearButton.setOnClickListener(view -> {
+            clearServerWebData(profile);
+            confirm.dismiss();
+            Toast.makeText(this, R.string.server_clear_data_done, Toast.LENGTH_SHORT).show();
+        });
+        confirm.show();
+    }
+
     private void expireIdleSessions() {
         long now = SystemClock.elapsedRealtime();
         List<String> expiredIds = idleTracker.expire(now);
@@ -682,7 +738,108 @@ public class MainActivity extends Activity {
         refreshKeyPanelAvailability();
     }
 
+    /**
+     * 是否支持多 Profile；不支持时所有 Profile 相关操作都不执行。
+     */
+    private boolean supportsMultiProfile() {
+        return WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+    }
+
+    private String activeServerWebProfileName(ServerProfile profile) {
+        return serverWebData.currentProfileName(profile.id);
+    }
+
+    private List<String> activeServerWebProfileNames() {
+        List<String> names = new ArrayList<>();
+        for (ServerProfile profile : profiles) {
+            names.add(activeServerWebProfileName(profile));
+        }
+        return names;
+    }
+
+    /**
+     * 删除所有不属于当前服务当前代次的 mb- Profile；启动和恢复备份后调用。
+     */
+    private void cleanupOrphanProfiles() {
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        try {
+            ProfileStore profileStore = ProfileStore.getInstance();
+            List<String> allNames = profileStore.getAllProfileNames();
+            List<String> orphans = ServerWebData.orphanProfileNames(
+                    allNames == null ? Collections.emptyList() : allNames,
+                    activeServerWebProfileNames());
+            for (String name : orphans) {
+                try {
+                    if (!profileStore.deleteProfile(name)) {
+                        Log.w(WEB_PROFILE_TAG, "删除孤儿 Profile 返回失败，留待下次启动重试: " + name);
+                    }
+                } catch (RuntimeException error) {
+                    Log.w(WEB_PROFILE_TAG, "删除孤儿 Profile 失败，继续清理其他 Profile: " + name, error);
+                }
+            }
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "读取 Profile 列表失败，跳过孤儿清理", error);
+        }
+    }
+
+    /**
+     * 升级到多 Profile 后只清理一次旧默认 Profile 的 Cookie 和本地数据。
+     */
+    private void clearLegacyDefaultProfileOnce() {
+        if (!supportsMultiProfile() || serverWebData.isDefaultProfileCleared()) {
+            return;
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            try {
+                WebStorageCompat.deleteBrowsingData(
+                        WebStorage.getInstance(),
+                        () -> serverWebData.markDefaultProfileCleared());
+                return;
+            } catch (RuntimeException error) {
+                Log.w(WEB_PROFILE_TAG, "接口清理旧默认 Profile 数据失败，降级为手动清理", error);
+            }
+        }
+        try {
+            WebStorage.getInstance().deleteAllData();
+            CookieManager.getInstance().removeAllCookies(cleared -> {
+                if (Boolean.TRUE.equals(cleared)) {
+                    serverWebData.markDefaultProfileCleared();
+                } else {
+                    Log.w(WEB_PROFILE_TAG, "清理旧默认 Profile Cookie 未成功，下次启动重试");
+                }
+            });
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "清理旧默认 Profile 数据失败，下次启动重试", error);
+        }
+    }
+
+    /**
+     * 在创建任何设置或加载页面之前为 WebView 绑定所属服务的 Profile。
+     * 绑定失败只影响当前页面当次使用默认 Profile，并只提示一次。
+     */
+    private void bindWebProfile(WebView webView, ServerProfile profile) {
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        try {
+            WebViewCompat.setProfile(webView, serverWebData.currentProfileName(profile.id));
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "为页面绑定 Profile 失败，降级为默认 Profile: " + profile.id, error);
+            if (!webProfileBindingWarningShown) {
+                webProfileBindingWarningShown = true;
+                Toast.makeText(
+                                this,
+                                R.string.server_web_profile_binding_failed,
+                                Toast.LENGTH_LONG)
+                        .show();
+            }
+        }
+    }
+
     private void configureWebView(WebView webView, ServerProfile profile) {
+        bindWebProfile(webView, profile);
         WebSettings settings = webView.getSettings();
         // The injected script tells us which kind of field has focus. The
         // custom WebView only exposes its autofill structure for password
@@ -1068,11 +1225,15 @@ public class MainActivity extends Activity {
             showToast(getString(R.string.download_unsupported));
             return;
         }
-        startSystemDownload(url, userAgent, contentDisposition, mimeType);
+        startSystemDownload(webView, url, userAgent, contentDisposition, mimeType);
     }
 
     private void startSystemDownload(
-            String url, String userAgent, String contentDisposition, String mimeType) {
+            WebView webView,
+            String url,
+            String userAgent,
+            String contentDisposition,
+            String mimeType) {
         String fileName = DownloadPolicy.fileNameFrom(url, contentDisposition, mimeType);
         try {
             DownloadManager manager =
@@ -1088,7 +1249,7 @@ public class MainActivity extends Activity {
             if (!TextUtils.isEmpty(userAgent)) {
                 request.addRequestHeader("User-Agent", userAgent);
             }
-            String cookie = CookieManager.getInstance().getCookie(url);
+            String cookie = downloadCookie(webView, url);
             if (!TextUtils.isEmpty(cookie)) {
                 request.addRequestHeader("Cookie", cookie);
             }
@@ -1110,6 +1271,23 @@ public class MainActivity extends Activity {
             showToast(getString(
                     R.string.download_failed, String.valueOf(error.getMessage())));
         }
+    }
+
+    /**
+     * 按页面实际所属 Profile 读取 Cookie；不支持多 Profile 或读取失败时回退默认 Profile。
+     */
+    private String downloadCookie(WebView webView, String url) {
+        if (webView != null && supportsMultiProfile()) {
+            try {
+                androidx.webkit.Profile profile = WebViewCompat.getProfile(webView);
+                if (profile != null) {
+                    return profile.getCookieManager().getCookie(url);
+                }
+            } catch (RuntimeException error) {
+                Log.w(WEB_PROFILE_TAG, "读取页面 Profile 的 Cookie 失败，回退默认 Profile", error);
+            }
+        }
+        return CookieManager.getInstance().getCookie(url);
     }
 
     private void startPageFetchDownload(
@@ -1481,12 +1659,18 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void loadServerProfiles() {
+    /**
+     * 从偏好设置加载服务列表。
+     *
+     * @return 列表是否完整解析成功；解析异常、条目不是对象或 URL 无效时返回 false。
+     */
+    private boolean loadServerProfiles() {
         profiles.clear();
         String legacyGroupEmojisKey = "server_group_emojis";
         if (prefs.contains(legacyGroupEmojisKey)) {
             prefs.edit().remove(legacyGroupEmojisKey).apply();
         }
+        boolean complete = true;
         String rawProfiles = prefs.getString(KEY_SERVER_PROFILES, "");
         if (!TextUtils.isEmpty(rawProfiles)) {
             try {
@@ -1494,10 +1678,12 @@ public class MainActivity extends Activity {
                 for (int index = 0; index < array.length(); index += 1) {
                     JSONObject item = array.optJSONObject(index);
                     if (item == null) {
+                        complete = false;
                         continue;
                     }
                     String url = normalizeUrl(item.optString("url", ""));
                     if (url == null) {
+                        complete = false;
                         continue;
                     }
                     String id = item.optString("id", "");
@@ -1528,25 +1714,30 @@ public class MainActivity extends Activity {
                     profiles.add(profile);
                 }
             } catch (JSONException ignored) {
-                // Ignore a corrupt profile list and fall back to migration below.
+                // 保留原始配置，避免用残缺列表覆盖。
+                complete = false;
             }
         }
 
-        String legacyUrl = normalizeUrl(prefs.getString(KEY_SERVER_URL, ""));
-        if (profiles.isEmpty() && legacyUrl != null) {
-            ServerProfile migrated =
-                    new ServerProfile(
-                            createId(),
-                            displayNameForUrl(legacyUrl),
-                            legacyUrl,
-                            false,
-                            SessionTimeoutPolicy.DEFAULT_MINUTES,
-                            PageScrollMode.MODE_DEFAULT);
-            profiles.add(migrated);
-            selectedProfileId = migrated.id;
-        }
-        if (!TextUtils.isEmpty(prefs.getString(KEY_SERVER_URL, ""))) {
-            prefs.edit().remove(KEY_SERVER_URL).apply();
+        if (complete) {
+            String legacyUrl = normalizeUrl(prefs.getString(KEY_SERVER_URL, ""));
+            if (profiles.isEmpty() && legacyUrl != null) {
+                ServerProfile migrated =
+                        new ServerProfile(
+                                createId(),
+                                displayNameForUrl(legacyUrl),
+                                legacyUrl,
+                                false,
+                                SessionTimeoutPolicy.DEFAULT_MINUTES,
+                                PageScrollMode.MODE_DEFAULT);
+                profiles.add(migrated);
+                selectedProfileId = migrated.id;
+            }
+            if (!TextUtils.isEmpty(prefs.getString(KEY_SERVER_URL, ""))) {
+                prefs.edit().remove(KEY_SERVER_URL).apply();
+            }
+        } else {
+            Log.w(WEB_PROFILE_TAG, "服务列表解析不完整，保留原始配置并跳过孤儿 Profile 清理");
         }
 
         String storedSelected = prefs.getString(KEY_SELECTED_PROFILE, "");
@@ -1557,10 +1748,18 @@ public class MainActivity extends Activity {
         } else if (profiles.isEmpty()) {
             selectedProfileId = "";
         }
-        saveProfiles();
+        profilesLoadIncomplete = !complete;
+        if (complete) {
+            saveProfiles();
+        }
+        return complete;
     }
 
     private void saveProfiles() {
+        if (profilesLoadIncomplete) {
+            // 解析不完整时保留原始存储，避免用残缺列表覆盖。
+            return;
+        }
         JSONArray array = new JSONArray();
         for (ServerProfile profile : profiles) {
             try {
@@ -1633,7 +1832,7 @@ public class MainActivity extends Activity {
 
     private void deleteServer(ServerProfile profile) {
         boolean wasSelected = profile.id.equals(selectedProfileId);
-        releaseWebView(profile.id);
+        discardServerWebData(profile);
         profiles.remove(profile);
         if (wasSelected) {
             selectedProfileId = profiles.isEmpty() ? "" : profiles.get(0).id;
@@ -2565,6 +2764,11 @@ public class MainActivity extends Activity {
         Button addNewGroupButton = dialog.findViewById(R.id.addNewGroupButton);
         Button cancelButton = dialog.findViewById(R.id.cancelEditServerButton);
         Button saveButton = dialog.findViewById(R.id.saveServerButton);
+        View localWebDataGroup = dialog.findViewById(R.id.localWebDataGroup);
+        TextView serverLocalDataHelper = dialog.findViewById(R.id.serverLocalDataHelper);
+        Button clearServerDataButton = dialog.findViewById(R.id.clearServerDataButton);
+        TextView serverLocalDataUnsupported =
+                dialog.findViewById(R.id.serverLocalDataUnsupported);
 
         title.setText(profile == null ? R.string.server_add_title : R.string.server_edit_title);
         subtitle.setText(
@@ -2575,6 +2779,18 @@ public class MainActivity extends Activity {
             keepSessionCheckbox.setChecked(profile.keepSession);
             trustSelfSignedCheckbox.setChecked(profile.trustSelfSigned);
             deleteButton.setVisibility(View.VISIBLE);
+            localWebDataGroup.setVisibility(View.VISIBLE);
+            if (supportsMultiProfile()) {
+                serverLocalDataHelper.setVisibility(View.VISIBLE);
+                clearServerDataButton.setVisibility(View.VISIBLE);
+                serverLocalDataUnsupported.setVisibility(View.GONE);
+                clearServerDataButton.setOnClickListener(
+                        view -> showClearServerDataConfirmation(profile));
+            } else {
+                serverLocalDataHelper.setVisibility(View.GONE);
+                clearServerDataButton.setVisibility(View.GONE);
+                serverLocalDataUnsupported.setVisibility(View.VISIBLE);
+            }
         }
         long initialTimeoutMinutes = profile == null
                 ? SessionTimeoutPolicy.DEFAULT_MINUTES
@@ -3859,7 +4075,10 @@ public class MainActivity extends Activity {
         }
         editor.apply();
         selectedProfileId = "";
-        loadServerProfiles();
+        boolean profilesLoaded = loadServerProfiles();
+        if (profilesLoaded) {
+            cleanupOrphanProfiles();
+        }
         updateServerSelector();
         if (isDarkForMode(getThemeMode()) != darkBefore) {
             applyThemeInPlace();

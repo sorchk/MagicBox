@@ -33,6 +33,29 @@ removed. It has no Netcatty runtime dependency.
   groups, last opened time and open count; old single-group saved data loads as
   one group with defaults. A kept server's row in the center shows its keep
   time and, when hidden, idle time.
+- Each saved service has its own WebView profile, so two services pointing to
+  the same address keep separate cookies, cache, localStorage, IndexedDB and
+  service workers; signing in as a different account in one service does not
+  affect the other. The add/edit dialog of an existing service shows a
+  **本地数据** (local data) section with a **清除本地数据** (clear local data)
+  button that wipes only that service's login state, cookies, cache and web
+  data. If it is the service currently shown, the page reloads signed out; for
+  any other service its page is released and loads empty the next time it is
+  opened, while every other service keeps its session. Deleting a service also
+  clears its browser data, and unused old profiles are removed when the app
+  starts. Renaming a service, changing its URL or moving it to another group
+  never clears its login state. After upgrading from a version without
+  isolation, the old shared default-profile data is cleared once. WebView
+  profile data is stored locally on the device and is not included in the JSON
+  backup.
+- Profile isolation requires a system WebView with multi-profile support. On
+  older WebView builds all services fall back to the shared default profile:
+  the **本地数据** section of the edit dialog hides the **清除本地数据** button
+  and shows a hint that the current system WebView cannot isolate per-service
+  data, so a single service cannot be cleared on its own. Adding, editing,
+  switching and deleting services keep working (deleting only removes the
+  saved entry). If binding a page to its profile fails at runtime, that page
+  uses the default profile for that load and a hint is shown once.
 - Each saved server has a **会话保持** (session keep) option in the add/edit
   dialog. When enabled, that server keeps its own WebView alive while you
   switch to another server, so switching back restores the page without
