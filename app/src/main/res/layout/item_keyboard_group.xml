@@ -93,4 +93,12 @@
             android:paddingEnd="0dp"
             android:text="@string/keyboard_increment" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/keyboardReorderButton"
+        style="@style/MagicBoxButtonSecondary"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="8dp"
+        android:text="@string/keyboard_reorder_button" />
 </LinearLayout>

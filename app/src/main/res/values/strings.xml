@@ -160,6 +160,9 @@
     <string name="keyboard_decrement">−</string>
     <string name="keyboard_increment">+</string>
     <string name="keyboard_back">返回</string>
+    <string name="keyboard_reorder_button">调整按键顺序</string>
+    <string name="keyboard_reorder_title">调整按键顺序 · %1$s</string>
+    <string name="keyboard_reorder_hint">长按并上下拖动调整顺序，每次移动会立即保存。</string>
     <string name="js_dialog_title">网页消息</string>
     <string name="js_dialog_title_host">网页消息 · %1$s</string>
     <string name="js_dialog_ok">确定</string>

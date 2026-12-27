@@ -2748,6 +2748,8 @@ public class MainActivity extends Activity {
                     group, keyPanelSettingsStore.load().rows(group) + 1);
             refreshKeyboardGroup(groupRoot, group);
         });
+        groupRoot.findViewById(R.id.keyboardReorderButton).setOnClickListener(
+                view -> showKeyReorderDialog(group, getString(titleRes)));
     }
 
     private void refreshKeyboardGroup(View groupRoot, int group) {
@@ -2768,6 +2770,114 @@ public class MainActivity extends Activity {
                 .setEnabled(rows > KeyPanelSettings.MIN_ROWS);
         groupRoot.findViewById(R.id.keyboardRowsPlus)
                 .setEnabled(rows < KeyPanelSettings.MAX_ROWS);
+    }
+
+    private void showKeyReorderDialog(int group, String groupTitle) {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_keyboard_reorder);
+        TextView title = dialog.findViewById(R.id.keyboardReorderTitle);
+        title.setText(getString(R.string.keyboard_reorder_title, groupTitle));
+
+        RecyclerView list = dialog.findViewById(R.id.keyboardReorderList);
+        List<KeyPanelCatalog.Key> keys = new ArrayList<>();
+        for (String id : keyPanelSettingsStore.load().order(group)) {
+            KeyPanelCatalog.Key key = KeyPanelCatalog.findById(id);
+            if (key != null) {
+                keys.add(key);
+            }
+        }
+        final KeyReorderAdapter adapter =
+                new KeyReorderAdapter(keys, group, keyPanelSettingsStore);
+        list.setLayoutManager(new LinearLayoutManager(this));
+        list.setAdapter(adapter);
+        final ItemTouchHelper touchHelper = new ItemTouchHelper(adapter.dragCallback);
+        touchHelper.attachToRecyclerView(list);
+        setOnDialogDismissed(dialog, dismissed -> touchHelper.attachToRecyclerView(null));
+
+        Button backButton = dialog.findViewById(R.id.keyboardReorderBackButton);
+        backButton.setOnClickListener(view -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private static final class KeyReorderAdapter
+            extends RecyclerView.Adapter<KeyReorderAdapter.KeyViewHolder> {
+        private final List<KeyPanelCatalog.Key> keys;
+        private final int group;
+        private final KeyPanelSettingsStore settingsStore;
+
+        KeyReorderAdapter(
+                List<KeyPanelCatalog.Key> keys,
+                int group,
+                KeyPanelSettingsStore settingsStore) {
+            this.keys = keys;
+            this.group = group;
+            this.settingsStore = settingsStore;
+        }
+
+        @Override
+        public KeyViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            View row = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_keyboard_reorder, parent, false);
+            return new KeyViewHolder(row);
+        }
+
+        @Override
+        public void onBindViewHolder(KeyViewHolder holder, int position) {
+            holder.label.setText(keys.get(position).label);
+        }
+
+        @Override
+        public int getItemCount() {
+            return keys.size();
+        }
+
+        private boolean move(int from, int to) {
+            if (from < 0 || to < 0 || from >= keys.size() || to >= keys.size()) {
+                return false;
+            }
+            if (from == to) {
+                return true;
+            }
+            Collections.swap(keys, from, to);
+            notifyItemMoved(from, to);
+            List<String> ids = new ArrayList<>(keys.size());
+            for (KeyPanelCatalog.Key key : keys) {
+                ids.add(key.id);
+            }
+            settingsStore.setOrder(group, ids);
+            return true;
+        }
+
+        private static final class KeyViewHolder extends RecyclerView.ViewHolder {
+            private final TextView label;
+
+            KeyViewHolder(View row) {
+                super(row);
+                label = row.findViewById(R.id.keyboardReorderLabel);
+            }
+        }
+
+        final ItemTouchHelper.SimpleCallback dragCallback =
+                new ItemTouchHelper.SimpleCallback(
+                        ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+                    @Override
+                    public boolean isLongPressDragEnabled() {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onMove(
+                            RecyclerView recyclerView,
+                            RecyclerView.ViewHolder viewHolder,
+                            RecyclerView.ViewHolder target) {
+                        int from = viewHolder.getBindingAdapterPosition();
+                        int to = target.getBindingAdapterPosition();
+                        return move(from, to);
+                    }
+
+                    @Override
+                    public void onSwiped(RecyclerView.ViewHolder viewHolder, int direction) {
+                    }
+                };
     }
 
     private void showPasswordSetupDialog(Runnable revert) {
