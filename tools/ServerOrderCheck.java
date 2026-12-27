@@ -16,14 +16,16 @@ public final class ServerOrderCheck {
         check(order.equals(Arrays.asList("b", "d", "c", "a")), "failed moves leave list unchanged");
         List<String> nullList = null;
         check(!ServerOrder.move(nullList, 0, 1), "null list");
-        check(ServerOrder.canDrag("", 2), "empty query, two rows");
-        check(ServerOrder.canDrag(null, 2), "null query, two rows");
-        check(ServerOrder.canDrag("   ", 2), "blank query, two rows");
-        check(!ServerOrder.canDrag("web", 2), "active filter blocks drag");
-        check(!ServerOrder.canDrag("web", 1), "active filter with one row blocks drag");
-        check(!ServerOrder.canDrag("", 1), "single row cannot drag");
-        check(!ServerOrder.canDrag("", 0), "empty list cannot drag");
-        check(!ServerOrder.canDrag("   ", 0), "blank query, empty list cannot drag");
+        check(ServerOrder.canDrag("", true, 2), "empty query, two rows");
+        check(ServerOrder.canDrag(null, true, 2), "null query, two rows");
+        check(ServerOrder.canDrag("   ", true, 2), "blank query, two rows");
+        check(!ServerOrder.canDrag("", false, 2), "CRITICAL: non-ALL filter blocks drag even with empty query");
+        check(!ServerOrder.canDrag(null, false, 2), "non-ALL filter blocks drag with null query");
+        check(!ServerOrder.canDrag("web", true, 2), "active filter blocks drag");
+        check(!ServerOrder.canDrag("web", true, 1), "active filter with one row blocks drag");
+        check(!ServerOrder.canDrag("", true, 1), "single row cannot drag");
+        check(!ServerOrder.canDrag("", true, 0), "empty list cannot drag");
+        check(!ServerOrder.canDrag("   ", true, 0), "blank query, empty list cannot drag");
         System.out.println("ServerOrderCheck passed");
     }
 
