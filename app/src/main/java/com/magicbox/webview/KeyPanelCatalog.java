@@ -9,7 +9,8 @@ public final class KeyPanelCatalog {
 
     public enum Action {
         CTRL, ALT, SHIFT, CMD,
-        ESC, TAB, HOME, END, LEFT, UP, DOWN, RIGHT,
+        ESC, TAB, ENTER, BACKSPACE, SPACE, CONTEXT_MENU,
+        HOME, END, LEFT, UP, DOWN, RIGHT,
         DELETE_FORWARD, INSERT, PAGE_UP, PAGE_DOWN,
         SYMBOL, FUNCTION, FN_TOGGLE
     }
@@ -59,6 +60,34 @@ public final class KeyPanelCatalog {
 
     private static final Key FN = key("fn", "Fn", Kind.FN_TOGGLE, Action.FN_TOGGLE);
 
+    public static final int GROUP_FUNCTION = 0;
+    public static final int GROUP_SYMBOL = 1;
+    public static final int GROUP_FUNCTION_KEYS = 2;
+    public static final int GROUP_COUNT = 3;
+
+    private static final List<Key> FUNCTION_GROUP = Collections.unmodifiableList(Arrays.asList(
+            key("ctrl", "Ctrl", Kind.MODIFIER, Action.CTRL),
+            key("alt", "Alt", Kind.MODIFIER, Action.ALT),
+            key("shift", "Shift", Kind.MODIFIER, Action.SHIFT),
+            key("cmd", "Cmd", Kind.MODIFIER, Action.CMD),
+            key("esc", "Esc", Kind.NORMAL, Action.ESC),
+            key("tab", "Tab", Kind.NORMAL, Action.TAB),
+            key("enter", "Enter", Kind.NORMAL, Action.ENTER),
+            key("backspace", "Backspace", Kind.NORMAL, Action.BACKSPACE),
+            key("space", "Space", Kind.NORMAL, Action.SPACE),
+            key("cm", "CM", Kind.NORMAL, Action.CONTEXT_MENU),
+            key("home", "Home", Kind.NORMAL, Action.HOME),
+            key("end", "End", Kind.NORMAL, Action.END),
+            key("left", "←", Kind.NORMAL, Action.LEFT),
+            key("right", "→", Kind.NORMAL, Action.RIGHT),
+            key("up", "↑", Kind.NORMAL, Action.UP),
+            key("down", "↓", Kind.NORMAL, Action.DOWN),
+            key("del", "Del", Kind.NORMAL, Action.DELETE_FORWARD),
+            key("insert", "Insert", Kind.NORMAL, Action.INSERT),
+            key("pgup", "PgUp", Kind.NORMAL, Action.PAGE_UP),
+            key("pgdn", "PgDn", Kind.NORMAL, Action.PAGE_DOWN)
+    ));
+
     private KeyPanelCatalog() {
     }
 
@@ -98,6 +127,41 @@ public final class KeyPanelCatalog {
 
     public static Key fnKey() {
         return FN;
+    }
+
+    public static List<Key> groupKeys(int group) {
+        switch (group) {
+            case GROUP_FUNCTION:
+                return FUNCTION_GROUP;
+            case GROUP_SYMBOL:
+                return SYMBOLS;
+            case GROUP_FUNCTION_KEYS:
+                return FUNCTIONS;
+            default:
+                throw new IllegalArgumentException("unknown key group: " + group);
+        }
+    }
+
+    public static Key findById(String id) {
+        if (id == null) {
+            return null;
+        }
+        for (Key key : FUNCTION_GROUP) {
+            if (key.id.equals(id)) {
+                return key;
+            }
+        }
+        for (Key key : SYMBOLS) {
+            if (key.id.equals(id)) {
+                return key;
+            }
+        }
+        for (Key key : FUNCTIONS) {
+            if (key.id.equals(id)) {
+                return key;
+            }
+        }
+        return null;
     }
 
     public static int modifierMask(String id) {
