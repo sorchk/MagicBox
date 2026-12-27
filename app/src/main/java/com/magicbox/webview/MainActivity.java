@@ -105,6 +105,8 @@ public class MainActivity extends Activity {
     private static final String THEME_DARK = "dark";
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
     private static final int NOTIFICATION_PERMISSION_REQUEST_CODE = 1002;
+    private static final int BACKUP_EXPORT_REQUEST_CODE = 1003;
+    private static final int BACKUP_IMPORT_REQUEST_CODE = 1004;
     private static final long SERVER_STATUS_REFRESH_MS = 5_000L;
     private static final int FINGERPRINT_OK = 0;
     private static final int FINGERPRINT_NOT_ENROLLED = 1;
@@ -2549,6 +2551,7 @@ public class MainActivity extends Activity {
         final Spinner backgroundGraceSpinner =
                 dialog.findViewById(R.id.backgroundGraceSpinner);
         Button keyboardSettingsButton = dialog.findViewById(R.id.keyboardSettingsButton);
+        Button backupRestoreButton = dialog.findViewById(R.id.backupRestoreButton);
         Button closeButton = dialog.findViewById(R.id.closeSettingsButton);
         final boolean[] syncing = {false};
 
@@ -2668,8 +2671,75 @@ public class MainActivity extends Activity {
         });
 
         keyboardSettingsButton.setOnClickListener(view -> showKeyboardSettingsDialog());
+        backupRestoreButton.setOnClickListener(view -> showBackupRestoreDialog());
         closeButton.setOnClickListener(view -> dialog.dismiss());
         dialog.show();
+    }
+
+    private void showBackupRestoreDialog() {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_backup_restore);
+        Button exportButton = dialog.findViewById(R.id.backupExportButton);
+        Button importButton = dialog.findViewById(R.id.backupRestoreImportButton);
+        Button closeButton = dialog.findViewById(R.id.closeBackupRestoreButton);
+        exportButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            startExportBackup();
+        });
+        importButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            startRestoreBackup();
+        });
+        closeButton.setOnClickListener(view -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private String backupFileName() {
+        return BackupConfig.suggestedFileName(System.currentTimeMillis());
+    }
+
+    private void startExportBackup() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, backupFileName());
+        beginKeyPanelSystemModal();
+        try {
+            startActivityForResult(intent, BACKUP_EXPORT_REQUEST_CODE);
+        } catch (RuntimeException e) {
+            endKeyPanelSystemModal();
+            Toast.makeText(this, R.string.backup_export_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void startRestoreBackup() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        beginKeyPanelSystemModal();
+        try {
+            startActivityForResult(intent, BACKUP_IMPORT_REQUEST_CODE);
+        } catch (RuntimeException e) {
+            endKeyPanelSystemModal();
+            Toast.makeText(this, R.string.backup_restore_read_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleBackupExport(Uri uri) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) {
+                throw new IOException("output stream unavailable");
+            }
+            byte[] bytes = BackupConfig.createBackup(
+                            prefs.getAll(), System.currentTimeMillis())
+                    .getBytes(StandardCharsets.UTF_8);
+            out.write(bytes);
+            Toast.makeText(this, R.string.backup_export_success, Toast.LENGTH_SHORT).show();
+        } catch (IOException | IllegalArgumentException | SecurityException e) {
+            Toast.makeText(this, R.string.backup_export_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleBackupImport(Uri uri) {
     }
 
     private void showKeyboardSettingsDialog() {
@@ -3141,6 +3211,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == BACKUP_EXPORT_REQUEST_CODE
+                || requestCode == BACKUP_IMPORT_REQUEST_CODE) {
+            endKeyPanelSystemModal();
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                if (requestCode == BACKUP_EXPORT_REQUEST_CODE) {
+                    handleBackupExport(data.getData());
+                } else {
+                    handleBackupImport(data.getData());
+                }
+            }
+            return;
+        }
         if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
             return;
         }

@@ -167,4 +167,16 @@
     <string name="js_dialog_title_host">网页消息 · %1$s</string>
     <string name="js_dialog_ok">确定</string>
     <string name="js_dialog_prompt_hint">请输入内容</string>
+    <string name="backup_restore_entry">备份与恢复</string>
+    <string name="backup_restore_title">备份与恢复</string>
+    <string name="backup_restore_subtitle">备份服务列表、主题和键盘面板设置；不包含应用锁和网页登录状态。</string>
+    <string name="backup_export">导出备份</string>
+    <string name="backup_restore_import">恢复备份</string>
+    <string name="backup_export_success">备份已导出</string>
+    <string name="backup_export_failed">导出备份失败</string>
+    <string name="backup_restore_invalid">无法恢复：备份文件无效</string>
+    <string name="backup_restore_read_failed">无法读取备份文件</string>
+    <string name="backup_restore_confirm">恢复备份会覆盖当前的服务列表、选中服务和设置，确定继续吗？</string>
+    <string name="backup_restore_confirm_button">恢复</string>
+    <string name="backup_restore_success">备份已恢复</string>
 </resources>
