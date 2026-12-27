@@ -56,6 +56,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebStorage;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -75,6 +76,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.ProfileStore;
+import androidx.webkit.WebStorageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayOutputStream;
@@ -104,6 +107,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SERVER_PROFILES = "server_profiles";
     private static final String KEY_SELECTED_PROFILE = "selected_server_id";
     private static final String KEY_THEME_MODE = "theme_mode";
+    private static final String WEB_PROFILE_TAG = "MagicBoxProfile";
     private static final String STATE_WEBVIEW_URL = "webview_url";
     private static final String THEME_SYSTEM = "system";
     private static final String THEME_LIGHT = "light";
@@ -192,10 +196,14 @@ public class MainActivity extends Activity {
     private TextView lockPatternHint;
     private Button unlockFingerprintButton;
     private TextView lockFingerprintHint;
+    private ServerWebData serverWebData;
+    private boolean webProfileBindingWarningShown;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        serverWebData = new ServerWebData(new ServerWebDataStore(
+                getSharedPreferences(ServerWebDataStore.PREFS_NAME, MODE_PRIVATE)));
         keyPanelSettingsStore = new KeyPanelSettingsStore(prefs);
         applySavedTheme();
         super.onCreate(savedInstanceState);
@@ -206,6 +214,8 @@ public class MainActivity extends Activity {
             lockApp();
         }
         loadServerProfiles();
+        cleanupOrphanProfiles();
+        clearLegacyDefaultProfileOnce();
         updateServerSelector();
 
         boolean restoredWebState = restoreWebState(savedInstanceState);
@@ -639,7 +649,103 @@ public class MainActivity extends Activity {
         refreshKeyPanelAvailability();
     }
 
+    /**
+     * 是否支持多 Profile；不支持时所有 Profile 相关操作都不执行。
+     */
+    private boolean supportsMultiProfile() {
+        return WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+    }
+
+    private String activeServerWebProfileName(ServerProfile profile) {
+        return serverWebData.currentProfileName(profile.id);
+    }
+
+    private List<String> activeServerWebProfileNames() {
+        List<String> names = new ArrayList<>();
+        for (ServerProfile profile : profiles) {
+            names.add(activeServerWebProfileName(profile));
+        }
+        return names;
+    }
+
+    /**
+     * 删除所有不属于当前服务当前代次的 mb- Profile；启动和恢复备份后调用。
+     */
+    private void cleanupOrphanProfiles() {
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        try {
+            ProfileStore profileStore = ProfileStore.getInstance();
+            List<String> allNames = profileStore.getAllProfileNames();
+            List<String> orphans = ServerWebData.orphanProfileNames(
+                    allNames == null ? Collections.emptyList() : allNames,
+                    activeServerWebProfileNames());
+            for (String name : orphans) {
+                try {
+                    if (!profileStore.deleteProfile(name)) {
+                        Log.w(WEB_PROFILE_TAG, "删除孤儿 Profile 返回失败，留待下次启动重试: " + name);
+                    }
+                } catch (RuntimeException error) {
+                    Log.w(WEB_PROFILE_TAG, "删除孤儿 Profile 失败，继续清理其他 Profile: " + name, error);
+                }
+            }
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "读取 Profile 列表失败，跳过孤儿清理", error);
+        }
+    }
+
+    /**
+     * 升级到多 Profile 后只清理一次旧默认 Profile 的 Cookie 和本地数据。
+     */
+    private void clearLegacyDefaultProfileOnce() {
+        if (!supportsMultiProfile() || serverWebData.isDefaultProfileCleared()) {
+            return;
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            try {
+                WebStorageCompat.deleteBrowsingData(
+                        WebStorage.getInstance(),
+                        () -> serverWebData.markDefaultProfileCleared());
+                return;
+            } catch (RuntimeException error) {
+                Log.w(WEB_PROFILE_TAG, "接口清理旧默认 Profile 数据失败，降级为手动清理", error);
+            }
+        }
+        try {
+            CookieManager.getInstance().removeAllCookies(null);
+            WebStorage.getInstance().deleteAllData();
+            serverWebData.markDefaultProfileCleared();
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "清理旧默认 Profile 数据失败，下次启动重试", error);
+        }
+    }
+
+    /**
+     * 在创建任何设置或加载页面之前为 WebView 绑定所属服务的 Profile。
+     * 绑定失败只影响当前页面当次使用默认 Profile，并只提示一次。
+     */
+    private void bindWebProfile(WebView webView, ServerProfile profile) {
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        try {
+            WebViewCompat.setProfile(webView, serverWebData.currentProfileName(profile.id));
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "为页面绑定 Profile 失败，降级为默认 Profile: " + profile.id, error);
+            if (!webProfileBindingWarningShown) {
+                webProfileBindingWarningShown = true;
+                Toast.makeText(
+                                this,
+                                R.string.server_web_profile_binding_failed,
+                                Toast.LENGTH_LONG)
+                        .show();
+            }
+        }
+    }
+
     private void configureWebView(WebView webView, ServerProfile profile) {
+        bindWebProfile(webView, profile);
         WebSettings settings = webView.getSettings();
         // The injected script tells us which kind of field has focus. The
         // custom WebView only exposes its autofill structure for password
@@ -3522,6 +3628,7 @@ public class MainActivity extends Activity {
         editor.apply();
         selectedProfileId = "";
         loadServerProfiles();
+        cleanupOrphanProfiles();
         updateServerSelector();
         if (isDarkForMode(getThemeMode()) != darkBefore) {
             applyThemeInPlace();

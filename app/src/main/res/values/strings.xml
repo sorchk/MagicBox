@@ -92,6 +92,7 @@
     <string name="server_url_required">请输入 Web 地址</string>
     <string name="server_url_invalid">请输入有效的服务地址</string>
     <string name="server_ungrouped">未分组</string>
+    <string name="server_web_profile_binding_failed">该服务无法隔离数据，建议更新 Android System WebView</string>
     <string name="server_group_label">分组</string>
     <string name="server_group_new">新建分组…</string>
     <string name="server_group_new_title">新建分组</string>
