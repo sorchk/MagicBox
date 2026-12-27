@@ -573,6 +573,47 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void discardServerWebData(ServerProfile profile) {
+        releaseWebView(profile.id);
+        if (!supportsMultiProfile()) {
+            return;
+        }
+        String previous = serverWebData.rotateGeneration(profile.id);
+        try {
+            ProfileStore.getInstance().deleteProfile(previous);
+        } catch (RuntimeException error) {
+            Log.w(WEB_PROFILE_TAG, "删除服务旧 WebView Profile 失败: " + previous, error);
+        }
+    }
+
+    private void clearServerWebData(ServerProfile profile) {
+        discardServerWebData(profile);
+        if (profile.id.equals(selectedProfileId)) {
+            showProfile(profile, true);
+        } else {
+            scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
+        }
+    }
+
+    private void showClearServerDataConfirmation(final ServerProfile profile) {
+        final Dialog confirm = createStyledDialog(R.layout.dialog_confirm_delete);
+        TextView title = confirm.findViewById(R.id.confirmDeleteTitle);
+        TextView message = confirm.findViewById(R.id.confirmDeleteMessage);
+        Button cancelButton = confirm.findViewById(R.id.cancelDeleteButton);
+        Button clearButton = confirm.findViewById(R.id.confirmDeleteButton);
+        title.setText(R.string.server_clear_data_title);
+        message.setText(getString(R.string.server_clear_data_message, profile.name));
+        cancelButton.setText(R.string.server_cancel);
+        clearButton.setText(R.string.server_clear_data_confirm);
+        cancelButton.setOnClickListener(view -> confirm.dismiss());
+        clearButton.setOnClickListener(view -> {
+            clearServerWebData(profile);
+            confirm.dismiss();
+            Toast.makeText(this, R.string.server_clear_data_done, Toast.LENGTH_SHORT).show();
+        });
+        confirm.show();
+    }
+
     private void expireIdleSessions() {
         long now = SystemClock.elapsedRealtime();
         List<String> expiredIds = idleTracker.expire(now);
@@ -2514,6 +2555,11 @@ public class MainActivity extends Activity {
         Button deleteButton = dialog.findViewById(R.id.deleteServerButton);
         Button cancelButton = dialog.findViewById(R.id.cancelEditServerButton);
         Button saveButton = dialog.findViewById(R.id.saveServerButton);
+        View localWebDataGroup = dialog.findViewById(R.id.localWebDataGroup);
+        TextView serverLocalDataHelper = dialog.findViewById(R.id.serverLocalDataHelper);
+        Button clearServerDataButton = dialog.findViewById(R.id.clearServerDataButton);
+        TextView serverLocalDataUnsupported =
+                dialog.findViewById(R.id.serverLocalDataUnsupported);
 
         title.setText(profile == null ? R.string.server_add_title : R.string.server_edit_title);
         subtitle.setText(
@@ -2523,6 +2569,18 @@ public class MainActivity extends Activity {
             urlInput.setText(profile.url);
             keepSessionCheckbox.setChecked(profile.keepSession);
             deleteButton.setVisibility(View.VISIBLE);
+            localWebDataGroup.setVisibility(View.VISIBLE);
+            if (supportsMultiProfile()) {
+                serverLocalDataHelper.setVisibility(View.VISIBLE);
+                clearServerDataButton.setVisibility(View.VISIBLE);
+                serverLocalDataUnsupported.setVisibility(View.GONE);
+                clearServerDataButton.setOnClickListener(
+                        view -> showClearServerDataConfirmation(profile));
+            } else {
+                serverLocalDataHelper.setVisibility(View.GONE);
+                clearServerDataButton.setVisibility(View.GONE);
+                serverLocalDataUnsupported.setVisibility(View.VISIBLE);
+            }
         }
         long initialTimeoutMinutes = profile == null
                 ? SessionTimeoutPolicy.DEFAULT_MINUTES
