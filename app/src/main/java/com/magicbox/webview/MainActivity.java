@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
     private final Handler idleHandler = new Handler(Looper.getMainLooper());
     private final Runnable idleTimeoutRunnable = this::expireIdleSessions;
     private String selectedProfileId = "";
+    private boolean profilesLoadIncomplete;
     private String lastOpenedProfileId = "";
     private View serverSelector;
     private TextView serverNameView;
@@ -213,8 +214,10 @@ public class MainActivity extends Activity {
         if (appLockStore.hasAnyLockMethod()) {
             lockApp();
         }
-        loadServerProfiles();
-        cleanupOrphanProfiles();
+        boolean profilesLoaded = loadServerProfiles();
+        if (profilesLoaded) {
+            cleanupOrphanProfiles();
+        }
         clearLegacyDefaultProfileOnce();
         updateServerSelector();
 
@@ -580,7 +583,9 @@ public class MainActivity extends Activity {
         }
         String previous = serverWebData.rotateGeneration(profile.id);
         try {
-            ProfileStore.getInstance().deleteProfile(previous);
+            if (!ProfileStore.getInstance().deleteProfile(previous)) {
+                Log.w(WEB_PROFILE_TAG, "删除服务旧 WebView Profile 返回失败，留待下次启动重试: " + previous);
+            }
         } catch (RuntimeException error) {
             Log.w(WEB_PROFILE_TAG, "删除服务旧 WebView Profile 失败: " + previous, error);
         }
@@ -754,9 +759,14 @@ public class MainActivity extends Activity {
             }
         }
         try {
-            CookieManager.getInstance().removeAllCookies(null);
             WebStorage.getInstance().deleteAllData();
-            serverWebData.markDefaultProfileCleared();
+            CookieManager.getInstance().removeAllCookies(cleared -> {
+                if (Boolean.TRUE.equals(cleared)) {
+                    serverWebData.markDefaultProfileCleared();
+                } else {
+                    Log.w(WEB_PROFILE_TAG, "清理旧默认 Profile Cookie 未成功，下次启动重试");
+                }
+            });
         } catch (RuntimeException error) {
             Log.w(WEB_PROFILE_TAG, "清理旧默认 Profile 数据失败，下次启动重试", error);
         }
@@ -1589,8 +1599,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void loadServerProfiles() {
+    /**
+     * 从偏好设置加载服务列表。
+     *
+     * @return 列表是否完整解析成功；解析异常、条目不是对象或 URL 无效时返回 false。
+     */
+    private boolean loadServerProfiles() {
         profiles.clear();
+        boolean complete = true;
         String rawProfiles = prefs.getString(KEY_SERVER_PROFILES, "");
         if (!TextUtils.isEmpty(rawProfiles)) {
             try {
@@ -1598,10 +1614,12 @@ public class MainActivity extends Activity {
                 for (int index = 0; index < array.length(); index += 1) {
                     JSONObject item = array.optJSONObject(index);
                     if (item == null) {
+                        complete = false;
                         continue;
                     }
                     String url = normalizeUrl(item.optString("url", ""));
                     if (url == null) {
+                        complete = false;
                         continue;
                     }
                     String id = item.optString("id", "");
@@ -1630,25 +1648,30 @@ public class MainActivity extends Activity {
                     profiles.add(profile);
                 }
             } catch (JSONException ignored) {
-                // Ignore a corrupt profile list and fall back to migration below.
+                // 保留原始配置，避免用残缺列表覆盖。
+                complete = false;
             }
         }
 
-        String legacyUrl = normalizeUrl(prefs.getString(KEY_SERVER_URL, ""));
-        if (profiles.isEmpty() && legacyUrl != null) {
-            ServerProfile migrated =
-                    new ServerProfile(
-                            createId(),
-                            displayNameForUrl(legacyUrl),
-                            legacyUrl,
-                            false,
-                            SessionTimeoutPolicy.DEFAULT_MINUTES,
-                            PageScrollMode.MODE_DEFAULT);
-            profiles.add(migrated);
-            selectedProfileId = migrated.id;
-        }
-        if (!TextUtils.isEmpty(prefs.getString(KEY_SERVER_URL, ""))) {
-            prefs.edit().remove(KEY_SERVER_URL).apply();
+        if (complete) {
+            String legacyUrl = normalizeUrl(prefs.getString(KEY_SERVER_URL, ""));
+            if (profiles.isEmpty() && legacyUrl != null) {
+                ServerProfile migrated =
+                        new ServerProfile(
+                                createId(),
+                                displayNameForUrl(legacyUrl),
+                                legacyUrl,
+                                false,
+                                SessionTimeoutPolicy.DEFAULT_MINUTES,
+                                PageScrollMode.MODE_DEFAULT);
+                profiles.add(migrated);
+                selectedProfileId = migrated.id;
+            }
+            if (!TextUtils.isEmpty(prefs.getString(KEY_SERVER_URL, ""))) {
+                prefs.edit().remove(KEY_SERVER_URL).apply();
+            }
+        } else {
+            Log.w(WEB_PROFILE_TAG, "服务列表解析不完整，保留原始配置并跳过孤儿 Profile 清理");
         }
 
         String storedSelected = prefs.getString(KEY_SELECTED_PROFILE, "");
@@ -1659,10 +1682,18 @@ public class MainActivity extends Activity {
         } else if (profiles.isEmpty()) {
             selectedProfileId = "";
         }
-        saveProfiles();
+        profilesLoadIncomplete = !complete;
+        if (complete) {
+            saveProfiles();
+        }
+        return complete;
     }
 
     private void saveProfiles() {
+        if (profilesLoadIncomplete) {
+            // 解析不完整时保留原始存储，避免用残缺列表覆盖。
+            return;
+        }
         JSONArray array = new JSONArray();
         for (ServerProfile profile : profiles) {
             try {
@@ -3706,8 +3737,10 @@ public class MainActivity extends Activity {
         }
         editor.apply();
         selectedProfileId = "";
-        loadServerProfiles();
-        cleanupOrphanProfiles();
+        boolean profilesLoaded = loadServerProfiles();
+        if (profilesLoaded) {
+            cleanupOrphanProfiles();
+        }
         updateServerSelector();
         if (isDarkForMode(getThemeMode()) != darkBefore) {
             applyThemeInPlace();

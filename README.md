@@ -30,12 +30,15 @@ removed. It has no Netcatty runtime dependency.
   affect the other. The add/edit dialog of an existing service shows a
   **本地数据** (local data) section with a **清除本地数据** (clear local data)
   button that wipes only that service's login state, cookies, cache and web
-  data; the page reloads signed out while every other service keeps its
-  session. Deleting a service also clears its browser data, and unused old
-  profiles are removed when the app starts. Renaming a service, changing its
-  URL or moving it to another group never clears its login state. After
-  upgrading from a version without isolation, the old shared default-profile
-  data is cleared once.
+  data. If it is the service currently shown, the page reloads signed out; for
+  any other service its page is released and loads empty the next time it is
+  opened, while every other service keeps its session. Deleting a service also
+  clears its browser data, and unused old profiles are removed when the app
+  starts. Renaming a service, changing its URL or moving it to another group
+  never clears its login state. After upgrading from a version without
+  isolation, the old shared default-profile data is cleared once. WebView
+  profile data is stored locally on the device and is not included in the JSON
+  backup.
 - Profile isolation requires a system WebView with multi-profile support. On
   older WebView builds all services fall back to the shared default profile:
   the **本地数据** section of the edit dialog hides the **清除本地数据** button
