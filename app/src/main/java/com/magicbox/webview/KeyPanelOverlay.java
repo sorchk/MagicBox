@@ -226,6 +226,9 @@ public final class KeyPanelOverlay extends FrameLayout {
         closeGrip = new FrameLayout(context);
         closeGrip.setBackground(null);
         closeGrip.setClickable(true);
+        closeGrip.setContentDescription(context.getString(R.string.key_panel_close));
+        closeGrip.setOnClickListener(v -> requestClose());
+        closeGrip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         closeGrip.setFocusable(false);
         closeGrip.setFocusableInTouchMode(false);
         closeGrip.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -316,6 +319,14 @@ public final class KeyPanelOverlay extends FrameLayout {
                 .setInterpolator(new AccelerateInterpolator())
                 .withEndAction(this::finishClose)
                 .start();
+    }
+
+    private void requestClose() {
+        if (listener != null) {
+            listener.onPanelClosed();
+        } else {
+            close(true);
+        }
     }
 
     public void setModifiers(int modifiers) {
@@ -727,11 +738,7 @@ public final class KeyPanelOverlay extends FrameLayout {
                 boolean shouldClose = velocityX > minimumFlingVelocity
                         || panel.getTranslationX() > panelWidth * 0.5f;
                 if (shouldClose) {
-                    if (listener != null) {
-                        listener.onPanelClosed();
-                    } else {
-                        close(true);
-                    }
+                    requestClose();
                 } else {
                     bouncePanelBack();
                 }
@@ -853,37 +860,45 @@ public final class KeyPanelOverlay extends FrameLayout {
             case "alt":
             case "shift":
             case "cmd":
-                return key.label + " 修饰键";
+                return getContext().getString(R.string.key_panel_key_modifier, key.label);
             case "esc":
-                return "Esc 键";
+                return getContext().getString(R.string.key_panel_key_esc);
             case "tab":
-                return "Tab 键";
+                return getContext().getString(R.string.key_panel_key_tab);
+            case "enter":
+                return getContext().getString(R.string.key_panel_key_enter);
+            case "backspace":
+                return getContext().getString(R.string.key_panel_key_backspace);
+            case "space":
+                return getContext().getString(R.string.key_panel_key_space);
+            case "cm":
+                return getContext().getString(R.string.key_panel_key_context_menu);
             case "home":
-                return "Home 键";
+                return getContext().getString(R.string.key_panel_key_home);
             case "end":
-                return "End 键";
+                return getContext().getString(R.string.key_panel_key_end);
             case "left":
-                return "左方向键";
+                return getContext().getString(R.string.key_panel_key_left);
             case "up":
-                return "上方向键";
+                return getContext().getString(R.string.key_panel_key_up);
             case "down":
-                return "下方向键";
+                return getContext().getString(R.string.key_panel_key_down);
             case "right":
-                return "右方向键";
+                return getContext().getString(R.string.key_panel_key_right);
             case "del":
-                return "向前删除";
+                return getContext().getString(R.string.key_panel_key_delete_forward);
             case "insert":
-                return "插入";
+                return getContext().getString(R.string.key_panel_key_insert);
             case "pgup":
-                return "上一页";
+                return getContext().getString(R.string.key_panel_key_page_up);
             case "pgdn":
-                return "下一页";
+                return getContext().getString(R.string.key_panel_key_page_down);
             default:
                 if (key.kind == KeyPanelCatalog.Kind.SYMBOL) {
-                    return "符号 " + key.label;
+                    return getContext().getString(R.string.key_panel_key_symbol, key.label);
                 }
                 if (key.kind == KeyPanelCatalog.Kind.FUNCTION) {
-                    return key.label + " 键";
+                    return getContext().getString(R.string.key_panel_key_function, key.label);
                 }
                 return key.label;
         }
