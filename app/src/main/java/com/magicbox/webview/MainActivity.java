@@ -61,6 +61,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -2547,6 +2548,7 @@ public class MainActivity extends Activity {
         final Switch fingerprintSwitch = dialog.findViewById(R.id.fingerprintSwitch);
         final Spinner backgroundGraceSpinner =
                 dialog.findViewById(R.id.backgroundGraceSpinner);
+        Button keyboardSettingsButton = dialog.findViewById(R.id.keyboardSettingsButton);
         Button closeButton = dialog.findViewById(R.id.closeSettingsButton);
         final boolean[] syncing = {false};
 
@@ -2665,8 +2667,107 @@ public class MainActivity extends Activity {
             showFingerprintSetupDialog(revertFingerprint);
         });
 
+        keyboardSettingsButton.setOnClickListener(view -> showKeyboardSettingsDialog());
         closeButton.setOnClickListener(view -> dialog.dismiss());
         dialog.show();
+    }
+
+    private void showKeyboardSettingsDialog() {
+        final Dialog dialog = createStyledDialog(R.layout.dialog_keyboard_settings);
+        final SeekBar opacitySeekBar = dialog.findViewById(R.id.keyboardOpacitySeekBar);
+        final TextView opacityValue = dialog.findViewById(R.id.keyboardOpacityValue);
+        KeyPanelSettings settings = keyPanelSettingsStore.load();
+
+        opacitySeekBar.setMax(KeyPanelSettings.MAX_OPACITY);
+        opacitySeekBar.setProgress(settings.opacity());
+        opacityValue.setText(getString(R.string.keyboard_opacity_value, settings.opacity()));
+        opacitySeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) {
+                    return;
+                }
+                keyPanelSettingsStore.setOpacity(progress);
+                opacityValue.setText(getString(R.string.keyboard_opacity_value, progress));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
+        bindKeyboardGroup(
+                dialog,
+                KeyPanelCatalog.GROUP_FUNCTION,
+                R.id.keyboardGroupFunction,
+                R.string.keyboard_group_function);
+        bindKeyboardGroup(
+                dialog,
+                KeyPanelCatalog.GROUP_SYMBOL,
+                R.id.keyboardGroupSymbols,
+                R.string.keyboard_group_symbols);
+        bindKeyboardGroup(
+                dialog,
+                KeyPanelCatalog.GROUP_FUNCTION_KEYS,
+                R.id.keyboardGroupFkeys,
+                R.string.keyboard_group_fkeys);
+
+        Button backButton = dialog.findViewById(R.id.keyboardSettingsBackButton);
+        backButton.setOnClickListener(view -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private void bindKeyboardGroup(
+            Dialog dialog, int group, int groupRootId, int titleRes) {
+        final View groupRoot = dialog.findViewById(groupRootId);
+        TextView title = groupRoot.findViewById(R.id.keyboardGroupTitle);
+        title.setText(titleRes);
+        refreshKeyboardGroup(groupRoot, group);
+
+        groupRoot.findViewById(R.id.keyboardColumnsMinus).setOnClickListener(view -> {
+            keyPanelSettingsStore.setColumns(
+                    group, keyPanelSettingsStore.load().columns(group) - 1);
+            refreshKeyboardGroup(groupRoot, group);
+        });
+        groupRoot.findViewById(R.id.keyboardColumnsPlus).setOnClickListener(view -> {
+            keyPanelSettingsStore.setColumns(
+                    group, keyPanelSettingsStore.load().columns(group) + 1);
+            refreshKeyboardGroup(groupRoot, group);
+        });
+        groupRoot.findViewById(R.id.keyboardRowsMinus).setOnClickListener(view -> {
+            keyPanelSettingsStore.setRows(
+                    group, keyPanelSettingsStore.load().rows(group) - 1);
+            refreshKeyboardGroup(groupRoot, group);
+        });
+        groupRoot.findViewById(R.id.keyboardRowsPlus).setOnClickListener(view -> {
+            keyPanelSettingsStore.setRows(
+                    group, keyPanelSettingsStore.load().rows(group) + 1);
+            refreshKeyboardGroup(groupRoot, group);
+        });
+    }
+
+    private void refreshKeyboardGroup(View groupRoot, int group) {
+        KeyPanelSettings settings = keyPanelSettingsStore.load();
+        int columns = settings.columns(group);
+        int rows = settings.rows(group);
+
+        TextView columnsValue = groupRoot.findViewById(R.id.keyboardColumnsValue);
+        columnsValue.setText(String.valueOf(columns));
+        TextView rowsValue = groupRoot.findViewById(R.id.keyboardRowsValue);
+        rowsValue.setText(String.valueOf(rows));
+
+        groupRoot.findViewById(R.id.keyboardColumnsMinus)
+                .setEnabled(columns > KeyPanelSettings.MIN_COLUMNS);
+        groupRoot.findViewById(R.id.keyboardColumnsPlus)
+                .setEnabled(columns < KeyPanelSettings.MAX_COLUMNS);
+        groupRoot.findViewById(R.id.keyboardRowsMinus)
+                .setEnabled(rows > KeyPanelSettings.MIN_ROWS);
+        groupRoot.findViewById(R.id.keyboardRowsPlus)
+                .setEnabled(rows < KeyPanelSettings.MAX_ROWS);
     }
 
     private void showPasswordSetupDialog(Runnable revert) {

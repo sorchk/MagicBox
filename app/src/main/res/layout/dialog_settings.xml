@@ -141,6 +141,14 @@
         android:text="@string/app_lock_background_grace_helper" />
 
     <Button
+        android:id="@+id/keyboardSettingsButton"
+        style="@style/MagicBoxButtonSecondary"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/keyboard_settings_entry" />
+
+    <Button
         android:id="@+id/closeSettingsButton"
         style="@style/MagicBoxButtonSecondary"
         android:layout_width="match_parent"
