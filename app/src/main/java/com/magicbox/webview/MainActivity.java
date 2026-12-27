@@ -1114,11 +1114,15 @@ public class MainActivity extends Activity {
             showToast(getString(R.string.download_unsupported));
             return;
         }
-        startSystemDownload(url, userAgent, contentDisposition, mimeType);
+        startSystemDownload(webView, url, userAgent, contentDisposition, mimeType);
     }
 
     private void startSystemDownload(
-            String url, String userAgent, String contentDisposition, String mimeType) {
+            WebView webView,
+            String url,
+            String userAgent,
+            String contentDisposition,
+            String mimeType) {
         String fileName = DownloadPolicy.fileNameFrom(url, contentDisposition, mimeType);
         try {
             DownloadManager manager =
@@ -1134,7 +1138,7 @@ public class MainActivity extends Activity {
             if (!TextUtils.isEmpty(userAgent)) {
                 request.addRequestHeader("User-Agent", userAgent);
             }
-            String cookie = CookieManager.getInstance().getCookie(url);
+            String cookie = downloadCookie(webView, url);
             if (!TextUtils.isEmpty(cookie)) {
                 request.addRequestHeader("Cookie", cookie);
             }
@@ -1156,6 +1160,23 @@ public class MainActivity extends Activity {
             showToast(getString(
                     R.string.download_failed, String.valueOf(error.getMessage())));
         }
+    }
+
+    /**
+     * 按页面实际所属 Profile 读取 Cookie；不支持多 Profile 或读取失败时回退默认 Profile。
+     */
+    private String downloadCookie(WebView webView, String url) {
+        if (webView != null && supportsMultiProfile()) {
+            try {
+                androidx.webkit.Profile profile = WebViewCompat.getProfile(webView);
+                if (profile != null) {
+                    return profile.getCookieManager().getCookie(url);
+                }
+            } catch (RuntimeException error) {
+                Log.w(WEB_PROFILE_TAG, "读取页面 Profile 的 Cookie 失败，回退默认 Profile", error);
+            }
+        }
+        return CookieManager.getInstance().getCookie(url);
     }
 
     private void startPageFetchDownload(
