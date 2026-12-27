@@ -2740,6 +2740,93 @@ public class MainActivity extends Activity {
     }
 
     private void handleBackupImport(Uri uri) {
+        final Map<String, Object> values;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) {
+                throw new IOException("input stream unavailable");
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            while (total <= BackupConfig.MAX_BYTES) {
+                int wanted = Math.min(buffer.length, BackupConfig.MAX_BYTES + 1 - total);
+                int read = input.read(buffer, 0, wanted);
+                if (read == -1) {
+                    break;
+                }
+                output.write(buffer, 0, read);
+                total += read;
+            }
+            if (total > BackupConfig.MAX_BYTES) {
+                throw new IllegalArgumentException("backup is too large");
+            }
+            values = BackupConfig.parseBackup(
+                    new String(output.toByteArray(), StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException e) {
+            Toast.makeText(this, R.string.backup_restore_invalid, Toast.LENGTH_SHORT).show();
+            return;
+        } catch (IOException | SecurityException e) {
+            Toast.makeText(this, R.string.backup_restore_read_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final Dialog confirm = createStyledDialog(R.layout.dialog_confirm_delete);
+        TextView title = confirm.findViewById(R.id.confirmDeleteTitle);
+        TextView message = confirm.findViewById(R.id.confirmDeleteMessage);
+        Button cancelButton = confirm.findViewById(R.id.cancelDeleteButton);
+        Button restoreButton = confirm.findViewById(R.id.confirmDeleteButton);
+        title.setText(R.string.backup_restore_title);
+        message.setText(R.string.backup_restore_confirm);
+        cancelButton.setText(R.string.server_cancel);
+        restoreButton.setText(R.string.backup_restore_confirm_button);
+        cancelButton.setOnClickListener(view -> confirm.dismiss());
+        restoreButton.setOnClickListener(view -> {
+            applyBackup(values);
+            confirm.dismiss();
+            Toast.makeText(this, R.string.backup_restore_success, Toast.LENGTH_SHORT).show();
+        });
+        confirm.show();
+    }
+
+    private void applyBackup(Map<String, Object> values) {
+        boolean darkBefore = appliedDarkTheme;
+        for (String profileId : new ArrayList<>(profileWebViews.keySet())) {
+            releaseWebView(profileId);
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : BackupConfig.whitelistKeys()) {
+            editor.remove(key);
+        }
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            if (!BackupConfig.whitelistKeys().contains(entry.getKey())) {
+                continue;
+            }
+            Object value = entry.getValue();
+            if (value instanceof String) {
+                editor.putString(entry.getKey(), (String) value);
+            } else if (value instanceof Integer) {
+                editor.putInt(entry.getKey(), (Integer) value);
+            }
+        }
+        editor.apply();
+        selectedProfileId = "";
+        loadServerProfiles();
+        updateServerSelector();
+        if (isDarkForMode(getThemeMode()) != darkBefore) {
+            applyThemeInPlace();
+        } else {
+            applyKeyPanelSettings();
+            refreshKeyPanelAvailability();
+        }
+        ServerProfile selected = getSelectedProfile();
+        if (selected != null) {
+            showProfile(selected, true);
+        } else {
+            activeWebView = null;
+            updateServerSelector();
+            refreshKeyPanelAvailability();
+        }
+        scheduleNextIdleExpiry(SystemClock.elapsedRealtime());
     }
 
     private void showKeyboardSettingsDialog() {
