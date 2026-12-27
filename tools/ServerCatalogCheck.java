@@ -54,16 +54,36 @@ public final class ServerCatalogCheck {
         check(ids(ServerCatalog.filter(all, "", ServerCatalog.Filter.UNGROUPED, "")).equals(Arrays.asList("b", "e")), "ungrouped");
         check(ids(ServerCatalog.filter(all, "home", ServerCatalog.Filter.ALL, "")).equals(Arrays.asList("c", "d")), "search and filter");
         check(ids(ServerCatalog.filter(all, "beta", ServerCatalog.Filter.COMMON, "")).isEmpty(), "search intersects filter");
-        check(ids(ServerCatalog.favorites(all)).equals(Arrays.asList("b", "d")), "favorites api");
-        check(ids(ServerCatalog.recentNonFavorites(all, 5)).equals(Arrays.asList("c", "a")), "quick recent excludes favorites");
-
-        List<ServerProfile> many = new ArrayList<>();
-        many.add(p("fav", "Fav", "https://fav.test", true, "", 900L, 0));
-        for (int i = 1; i <= 6; i += 1) {
-            many.add(p("n" + i, "N" + i, "https://n" + i + ".test", false, "", 100L * i, 0));
-        }
-        check(ids(ServerCatalog.recentNonFavorites(many, 5)).equals(Arrays.asList("n6", "n5", "n4", "n3", "n2")), "quick recent top 5 after favorites excluded");
-        check(ServerCatalog.recentNonFavorites(many, 0).isEmpty(), "recent limit zero");
+        List<ServerCatalog.QuickSection> sections = ServerCatalog.quickSections(all);
+        check(sections.size() == 7, "quick sections count");
+        check(sections.get(0).filter == ServerCatalog.Filter.COMMON
+                && ids(sections.get(0).items).equals(Arrays.asList("c", "a", "e", "d")), "quick sections common");
+        check(sections.get(1).filter == ServerCatalog.Filter.RECENT
+                && ids(sections.get(1).items).equals(Arrays.asList("b", "c", "d", "a")), "quick sections recent");
+        check(sections.get(2).filter == ServerCatalog.Filter.FAVORITES
+                && ids(sections.get(2).items).equals(Arrays.asList("b", "d")), "quick sections favorites");
+        check(sections.get(3).filter == ServerCatalog.Filter.GROUP
+                && "工作".equals(sections.get(3).group)
+                && ids(sections.get(3).items).equals(Arrays.asList("a")), "quick sections group 工作");
+        check(sections.get(4).filter == ServerCatalog.Filter.GROUP
+                && "Home".equals(sections.get(4).group)
+                && ids(sections.get(4).items).equals(Arrays.asList("c")), "quick sections group Home");
+        check(sections.get(5).filter == ServerCatalog.Filter.GROUP
+                && "home".equals(sections.get(5).group)
+                && ids(sections.get(5).items).equals(Arrays.asList("d")), "quick sections group home");
+        check(sections.get(6).filter == ServerCatalog.Filter.UNGROUPED
+                && ids(sections.get(6).items).equals(Arrays.asList("b", "e")), "quick sections ungrouped");
+        check(ids(sections.get(0).items).contains("d") && ids(sections.get(2).items).contains("d"),
+                "quick sections keep duplicates across sections");
+        check(ids(sections.get(1).items).contains("b") && ids(sections.get(2).items).contains("b"),
+                "quick sections keep favorites in recent");
+        check(ServerCatalog.quickSections(Arrays.asList()).isEmpty(), "quick sections empty");
+        check(ServerCatalog.quickSections(null).isEmpty(), "quick sections null");
+        ServerProfile plain = p("plain", "Plain", "https://plain.test", false, "", 0L, 0);
+        List<ServerCatalog.QuickSection> plainSections =
+                ServerCatalog.quickSections(Arrays.asList(plain));
+        check(plainSections.size() == 1
+                && plainSections.get(0).filter == ServerCatalog.Filter.UNGROUPED, "quick sections skip empty");
         check(ids(ServerCatalog.quickSearch(all, "test")).equals(Arrays.asList("b", "d", "a", "c", "e")), "quick search favorites first");
         check(ServerCatalog.quickSearch(all, "  ").isEmpty(), "quick search empty query");
 

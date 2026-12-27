@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Locale;
 
 final class ServerCatalog {
-    static final int QUICK_RECENT_LIMIT = 5;
     static final int MAX_GROUP_LENGTH = 20;
 
     enum Filter {
@@ -15,6 +14,18 @@ final class ServerCatalog {
         RECENT,
         GROUP,
         UNGROUPED
+    }
+
+    static final class QuickSection {
+        final Filter filter;
+        final String group;
+        final List<ServerProfile> items;
+
+        QuickSection(Filter filter, String group, List<ServerProfile> items) {
+            this.filter = filter;
+            this.group = group;
+            this.items = items;
+        }
     }
 
     private ServerCatalog() {
@@ -214,34 +225,27 @@ final class ServerCatalog {
         return value != null && value.toLowerCase(Locale.ROOT).contains(keyword);
     }
 
-    static List<ServerProfile> favorites(List<ServerProfile> profiles) {
-        List<ServerProfile> result = new ArrayList<>();
-        if (profiles == null) {
-            return result;
+    static List<QuickSection> quickSections(List<ServerProfile> profiles) {
+        List<QuickSection> sections = new ArrayList<>();
+        addQuickSection(sections, profiles, Filter.COMMON, "");
+        addQuickSection(sections, profiles, Filter.RECENT, "");
+        addQuickSection(sections, profiles, Filter.FAVORITES, "");
+        for (String group : groups(profiles)) {
+            addQuickSection(sections, profiles, Filter.GROUP, group);
         }
-        for (ServerProfile profile : profiles) {
-            if (profile != null && profile.favorite) {
-                result.add(profile);
-            }
-        }
-        return result;
+        addQuickSection(sections, profiles, Filter.UNGROUPED, "");
+        return sections;
     }
 
-    static List<ServerProfile> recentNonFavorites(List<ServerProfile> profiles, int limit) {
-        List<ServerProfile> result = new ArrayList<>();
-        if (profiles == null || limit <= 0) {
-            return result;
+    private static void addQuickSection(
+            List<QuickSection> sections,
+            List<ServerProfile> profiles,
+            Filter filter,
+            String groupName) {
+        List<ServerProfile> items = filter(profiles, "", filter, groupName);
+        if (!items.isEmpty()) {
+            sections.add(new QuickSection(filter, cleanGroup(groupName), items));
         }
-        for (ServerProfile profile : profiles) {
-            if (profile != null && !profile.favorite && profile.lastOpenedAt > 0) {
-                result.add(profile);
-            }
-        }
-        result.sort((left, right) -> Long.compare(right.lastOpenedAt, left.lastOpenedAt));
-        if (result.size() > limit) {
-            return new ArrayList<>(result.subList(0, limit));
-        }
-        return result;
     }
 
     static List<ServerProfile> quickSearch(List<ServerProfile> profiles, String query) {

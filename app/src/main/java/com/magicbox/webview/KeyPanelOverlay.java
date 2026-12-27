@@ -1,6 +1,7 @@
 package com.magicbox.webview;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public final class KeyPanelOverlay extends FrameLayout {
@@ -43,15 +45,15 @@ public final class KeyPanelOverlay extends FrameLayout {
 
     private static final int ANIMATION_MS = 200;
     private static final int ROW_HEIGHT_DP = 48;
-    private static final int PANEL_PADDING_DP = 4;
+    private static final int PANEL_PADDING_DP = 2;
     private static final int PANEL_MARGIN_DP = 8;
     private static final int PAGE_INDICATOR_HEIGHT_DP = 10;
     private static final int HANDLE_WIDTH_DP = 28;
     private static final int HANDLE_HEIGHT_DP = 56;
     private static final int HANDLE_BAR_WIDTH_DP = 4;
     private static final int HANDLE_BAR_HEIGHT_DP = 36;
-    private static final int CLOSE_GRIP_TOUCH_WIDTH_DP = 20;
-    private static final int CLOSE_GRIP_VISIBLE_WIDTH_DP = 10;
+    private static final int CLOSE_GRIP_TOUCH_WIDTH_DP = 12;
+    private static final int CLOSE_GRIP_VISIBLE_WIDTH_DP = 5;
 
     private static final int HANDLE_MODE_NONE = 0;
     private static final int HANDLE_MODE_VERTICAL = 1;
@@ -379,7 +381,38 @@ public final class KeyPanelOverlay extends FrameLayout {
         boolean selected = key.kind == KeyPanelCatalog.Kind.MODIFIER
                 && (currentModifiers & KeyPanelCatalog.modifierMask(key.id)) != 0;
         view.setSelected(selected);
-        view.setTextColor(selected ? colorAccent : colorTextPrimary);
+        int color = selected ? colorAccent : colorTextPrimary;
+        view.setTextColor(color);
+        view.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+    }
+
+    private static int keyIconResId(String id) {
+        if (id == null) {
+            return 0;
+        }
+        switch (id) {
+            case "shift":
+                return R.drawable.ic_key_shift;
+            case "cmd":
+                return R.drawable.ic_key_cmd;
+            case "enter":
+                return R.drawable.ic_key_enter;
+            case "backspace":
+                return R.drawable.ic_key_backspace;
+            case "space":
+                return R.drawable.ic_key_space;
+            case "cm":
+                return R.drawable.ic_key_cm;
+            default:
+                return 0;
+        }
+    }
+
+    private static String displayLabel(KeyPanelCatalog.Key key) {
+        if ("insert".equals(key.id)) {
+            return "IN3T";
+        }
+        return key.label.toUpperCase(Locale.ROOT);
     }
 
     private void dispatchKey(KeyPanelCatalog.Key key) {
@@ -1101,7 +1134,14 @@ public final class KeyPanelOverlay extends FrameLayout {
         public void onBindViewHolder(KeyViewHolder holder, int position) {
             KeyPanelCatalog.Key key = keys.get(position);
             TextView view = holder.textView;
-            view.setText(key.label);
+            int iconResId = keyIconResId(key.id);
+            if (iconResId != 0) {
+                view.setText("");
+                view.setCompoundDrawablesWithIntrinsicBounds(iconResId, 0, 0, 0);
+            } else {
+                view.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+                view.setText(displayLabel(key));
+            }
             view.setContentDescription(accessibleLabel(key));
             view.setOnClickListener(v -> dispatchKey(key));
             applyKeyState(view, key);

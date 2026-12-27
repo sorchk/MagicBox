@@ -70,6 +70,7 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -1667,7 +1668,14 @@ public class MainActivity extends Activity {
         Button manageAllButton = dialog.findViewById(R.id.manageAllServersButton);
 
         final QuickSwitchAdapter adapter = new QuickSwitchAdapter(dialog, list, empty);
-        list.setLayoutManager(new LinearLayoutManager(this));
+        GridLayoutManager layoutManager = new GridLayoutManager(this, 2);
+        layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int position) {
+                return adapter.getItemViewType(position) == QuickSwitchAdapter.TYPE_HEADER ? 2 : 1;
+            }
+        });
+        list.setLayoutManager(layoutManager);
         list.setAdapter(adapter);
         adapter.setQuery("");
         searchInput.addTextChangedListener(new TextWatcher() {
@@ -2143,18 +2151,9 @@ public class MainActivity extends Activity {
         private void rebuildRows() {
             rows.clear();
             if (keyword.isEmpty()) {
-                List<ServerProfile> favorites = ServerCatalog.favorites(profiles);
-                if (!favorites.isEmpty()) {
-                    rows.add(QuickRow.header(getString(R.string.server_filter_favorites)));
-                    for (ServerProfile profile : favorites) {
-                        rows.add(QuickRow.service(profile));
-                    }
-                }
-                List<ServerProfile> recent = ServerCatalog.recentNonFavorites(
-                        profiles, ServerCatalog.QUICK_RECENT_LIMIT);
-                if (!recent.isEmpty()) {
-                    rows.add(QuickRow.header(getString(R.string.server_filter_recent)));
-                    for (ServerProfile profile : recent) {
+                for (ServerCatalog.QuickSection section : ServerCatalog.quickSections(profiles)) {
+                    rows.add(QuickRow.header(sectionTitle(section)));
+                    for (ServerProfile profile : section.items) {
                         rows.add(QuickRow.service(profile));
                     }
                 }
@@ -2173,6 +2172,22 @@ public class MainActivity extends Activity {
             } else {
                 emptyView.setVisibility(View.GONE);
                 listView.setVisibility(View.VISIBLE);
+            }
+        }
+
+        private CharSequence sectionTitle(ServerCatalog.QuickSection section) {
+            switch (section.filter) {
+                case COMMON:
+                    return getString(R.string.server_filter_common);
+                case RECENT:
+                    return getString(R.string.server_filter_recent);
+                case FAVORITES:
+                    return getString(R.string.server_filter_favorites);
+                case GROUP:
+                    return section.group;
+                case UNGROUPED:
+                default:
+                    return getString(R.string.server_ungrouped);
             }
         }
 
@@ -2212,7 +2227,7 @@ public class MainActivity extends Activity {
                         inflater.inflate(R.layout.item_server_switcher_header, parent, false));
             }
             return new ServiceViewHolder(
-                    inflater.inflate(R.layout.item_server_switcher_row, parent, false));
+                    inflater.inflate(R.layout.item_server_switcher_card, parent, false));
         }
 
         @Override
@@ -2241,21 +2256,24 @@ public class MainActivity extends Activity {
 
         final class ServiceViewHolder extends RecyclerView.ViewHolder {
             private final TextView nameView;
-            private final TextView currentBadge;
-            private final TextView urlView;
+            private final TextView groupView;
 
             ServiceViewHolder(View row) {
                 super(row);
-                nameView = row.findViewById(R.id.switcherRowName);
-                currentBadge = row.findViewById(R.id.switcherRowCurrent);
-                urlView = row.findViewById(R.id.switcherRowUrl);
+                nameView = row.findViewById(R.id.switcherCardName);
+                groupView = row.findViewById(R.id.switcherCardGroup);
             }
 
             void bind(final ServerProfile profile) {
                 nameView.setText(highlight(profile.name, keyword));
-                urlView.setText(highlight(ServerCatalog.displayUrl(profile.url), keyword));
-                currentBadge.setVisibility(
-                        profile.id.equals(selectedProfileId) ? View.VISIBLE : View.GONE);
+                String group = ServerCatalog.cleanGroup(profile.group);
+                groupView.setText(highlight(
+                        group.isEmpty() ? getString(R.string.server_ungrouped) : group,
+                        keyword));
+                itemView.setBackgroundResource(
+                        profile.id.equals(selectedProfileId)
+                                ? R.drawable.bg_server_card_current
+                                : R.drawable.bg_server_row);
                 itemView.setOnClickListener(view -> {
                     if (!profile.id.equals(selectedProfileId)) {
                         dialog.dismiss();

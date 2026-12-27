@@ -13,14 +13,17 @@ removed. It has no Netcatty runtime dependency.
 
 - Stores multiple named web addresses and loads the selected one in a
   full-screen WebView. The top bar shows the current name and URL; tap it to
-  open a keyboard-first quick switcher with search, favorites and recent
-  services (Enter opens the first match). "Manage all services" opens a
-  full-screen service center with search, filters (all / favorites / common /
-  recent / groups), star favorites, group editing, drag reordering (only in All
-  with an empty search), and add/edit/delete. Each saved service also stores its
-  favorite flag, group, last opened time and open count; old saved data loads
-  with defaults. A kept server's row in the center shows its keep time and, when
-  hidden, idle time.
+  open a keyboard-first quick switcher with search (Enter opens the first
+  match). Its empty-search view is a two-column card grid grouped into common,
+  recent, favorites, each group and ungrouped sections; a card shows only the
+  service name and its group tag, and the current service is outlined in blue.
+  Each section lists every matching service on its own, so a service can appear
+  in several sections. "Manage all services" opens a full-screen service center
+  with search, filters (all / favorites / common / recent / groups), star
+  favorites, group editing, drag reordering (only in All with an empty search),
+  and add/edit/delete. Each saved service also stores its favorite flag, group,
+  last opened time and open count; old saved data loads with defaults. A kept
+  server's row in the center shows its keep time and, when hidden, idle time.
 - Each saved server has a **会话保持** (session keep) option in the add/edit
   dialog. When enabled, that server keeps its own WebView alive while you
   switch to another server, so switching back restores the page without
@@ -54,6 +57,11 @@ removed. It has no Netcatty runtime dependency.
   is saved to the system Downloads folder and shown in the notification shade;
   `blob:` and `data:` links are streamed out of the page through a JavaScript
   bridge and saved the same way.
+- Provides a floating key panel opened from the right edge of the page: three
+  swipeable groups (function, symbol, `F1`–`F12`) with configurable columns,
+  rows, panel opacity and per-group key order. Common keys such as Shift, Cmd,
+  Enter, Backspace, Space, CM, Home and End use icons instead of text, and a
+  slim accent grip on the panel's left edge closes the panel by dragging right.
 - Adds `MagicBoxShell/1.0` to the WebView user agent so a web app can detect the
   shell if it needs to.
 
