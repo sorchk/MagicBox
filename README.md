@@ -13,13 +13,14 @@ removed. It has no Netcatty runtime dependency.
 
 - Stores multiple named web addresses and loads the selected one in a
   full-screen WebView. The top bar shows the current name and URL; tap it to
-  switch, add, edit or delete saved addresses. The server list scrolls, can
-  be filtered by server name or URL, and can be reordered by long-pressing and
-  dragging a row; the order is saved. Dragging is disabled while a filter is
-  active. Each row in the server list also shows
-  whether session keep is on (with its maximum keep time) and the current idle
-  time; the keep state and its maximum keep time are shown as tags, and a kept
-  server that is hidden shows how long it has been idle.
+  open a keyboard-first quick switcher with search, favorites and recent
+  services (Enter opens the first match). "Manage all services" opens a
+  full-screen service center with search, filters (all / favorites / common /
+  recent / groups), star favorites, group editing, drag reordering (only in All
+  with an empty search), and add/edit/delete. Each saved service also stores its
+  favorite flag, group, last opened time and open count; old saved data loads
+  with defaults. A kept server's row in the center shows its keep time and, when
+  hidden, idle time.
 - Each saved server has a **会话保持** (session keep) option in the add/edit
   dialog. When enabled, that server keeps its own WebView alive while you
   switch to another server, so switching back restores the page without
@@ -90,9 +91,10 @@ is required when building outside Android Studio.
 1. Start the web app or web service you want to open. Any HTTP or HTTPS URL
    served by a browser works.
 2. Install the APK on a phone.
-3. Tap the top-bar server selector, choose **添加服务**, enter a name and the
-   address (for example `http://192.168.1.10:8080`), then save to connect. Add
-   more addresses later and switch between them from the same selector.
+3. Tap the top-bar server selector. With no saved service it opens the
+   add-service dialog; enter a name and the address (for example
+   `http://192.168.1.10:8080`), then save to connect. Add more addresses later
+   from the same selector’s quick switcher or **管理全部服务**.
 4. Sign in to the web app if it requires authentication, and press Home to test
    background keepalive.
 

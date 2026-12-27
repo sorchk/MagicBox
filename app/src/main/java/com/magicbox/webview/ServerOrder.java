@@ -16,8 +16,8 @@ final class ServerOrder {
         return true;
     }
 
-    static boolean canDrag(String query, int visibleCount) {
+    static boolean canDrag(String query, boolean allFilter, int visibleCount) {
         boolean unfiltered = query == null || query.trim().isEmpty();
-        return unfiltered && visibleCount > 1;
+        return allFilter && unfiltered && visibleCount > 1;
     }
 }

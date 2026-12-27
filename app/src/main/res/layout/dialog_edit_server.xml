@@ -87,6 +87,24 @@
             android:layout_marginTop="6dp"
             android:text="@string/server_page_scroll_helper" />
 
+        <TextView
+            style="@style/MagicBoxFieldLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/server_group_label" />
+
+        <Spinner
+            android:id="@+id/serverGroupSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_input"
+            android:popupBackground="?attr/mbColorSurfaceRaised"
+            android:spinnerMode="dropdown"
+            android:textColor="?attr/mbColorTextPrimary"
+            android:textSize="14sp" />
+
         <CheckBox
             android:id="@+id/keepSessionCheckbox"
             android:layout_width="match_parent"

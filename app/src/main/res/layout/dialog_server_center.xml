@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_dialog"
+    android:layout_height="match_parent"
+    android:background="?attr/mbColorSurface"
     android:orientation="vertical"
-    android:padding="20dp">
+    android:paddingStart="16dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="12dp">
 
     <TextView
         style="@style/MagicBoxDialogTitle"
@@ -13,49 +16,64 @@
         android:text="@string/servers_title" />
 
     <TextView
+        android:id="@+id/centerSubtitle"
         style="@style/MagicBoxDialogSubtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="@string/servers_subtitle" />
+        android:layout_marginTop="2dp" />
 
     <EditText
-        android:id="@+id/serverFilterInput"
+        android:id="@+id/centerSearchInput"
         style="@style/MagicBoxInput"
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:layout_marginTop="12dp"
-        android:hint="@string/server_filter_hint"
+        android:hint="@string/server_center_search_hint"
         android:imeOptions="actionSearch"
         android:inputType="text" />
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/serverList"
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/centerFilterBar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/centerList"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
         android:fadeScrollbars="false"
         android:overScrollMode="never"
         android:scrollbars="vertical" />
 
     <TextView
-        android:id="@+id/serverEmptyView"
+        android:id="@+id/centerEmptyView"
         style="@style/MagicBoxEmptyState"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="@string/server_empty"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <Button
-            android:id="@+id/closeServersButton"
+            android:id="@+id/closeServerCenterButton"
             style="@style/MagicBoxButtonSecondary"
             android:layout_width="0dp"
             android:layout_height="40dp"
@@ -67,7 +85,7 @@
             android:layout_height="1dp" />
 
         <Button
-            android:id="@+id/addServerButton"
+            android:id="@+id/addServerCenterButton"
             style="@style/MagicBoxButtonPrimary"
             android:layout_width="0dp"
             android:layout_height="40dp"
