@@ -152,6 +152,7 @@
         android:layout_height="match_parent"
         android:background="?attr/mbColorSurface"
         android:clickable="true"
+        android:descendantFocusability="beforeDescendants"
         android:fillViewport="true"
         android:focusable="true"
         android:focusableInTouchMode="true"
@@ -189,31 +190,6 @@
                 android:layout_marginTop="4dp"
                 android:gravity="center"
                 android:text="@string/app_lock_unlock_subtitle" />
-
-            <LinearLayout
-                android:id="@+id/fingerprintUnlockGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <Button
-                    android:id="@+id/unlockFingerprintButton"
-                    style="@style/MagicBoxButtonSecondary"
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:text="@string/app_lock_unlock_fingerprint" />
-
-                <TextView
-                    android:id="@+id/lockFingerprintHint"
-                    style="@style/MagicBoxHelper"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center"
-                    android:text="@string/app_lock_fingerprint_scan" />
-            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/passwordUnlockGroup"
@@ -255,7 +231,7 @@
                 android:id="@+id/patternUnlockGroup"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="24dp"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
                 android:visibility="gone">
@@ -275,6 +251,31 @@
                     android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:text="@string/app_lock_pattern_unlock_hint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/fingerprintUnlockGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/unlockFingerprintButton"
+                    style="@style/MagicBoxButtonSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:text="@string/app_lock_unlock_fingerprint" />
+
+                <TextView
+                    android:id="@+id/lockFingerprintHint"
+                    style="@style/MagicBoxHelper"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="@string/app_lock_fingerprint_scan" />
             </LinearLayout>
 
         </LinearLayout>
