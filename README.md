@@ -38,6 +38,8 @@ removed. It has no Netcatty runtime dependency.
   (when no service is selected it falls back to the system settings dialog).
   The quick switcher's bottom button row has a **系统设置** (system settings)
   button that opens the app lock, keyboard settings, and backup/restore dialog.
+  The system settings dialog shows the app version at the bottom as
+  `MagicBox v<version> (<versionCode>)`.
 - Each saved service has its own WebView profile, so two services pointing to
   the same address keep separate cookies, cache, localStorage, IndexedDB and
   service workers; signing in as a different account in one service does not
@@ -120,11 +122,15 @@ removed. It has no Netcatty runtime dependency.
 - Adds an independent floating full keyboard that is mutually exclusive with
   the original key panel: opening either one closes the other. While the new
   panel is open, the system input method is not allowed to become the input
-  target and any visible system keyboard is hidden; closing it restores normal
-  system keyboard behavior, and the original panel never suppresses the system
-  keyboard. The WebView also stops reporting itself as a text editor while the
-  panel is open, and if a WebView/IME combination still shows the system
-  keyboard it is hidden again immediately. It has a fixed four-row layout: a QWERTY letter layer
+  target, any visible system keyboard is hidden, and editable elements in the
+  page are given `inputmode="none"` and `virtualkeyboardpolicy="manual"` so
+  WebView does not request the system keyboard at all; closing it restores
+  normal system keyboard behavior and the page's original `inputmode` and
+  `virtualkeyboardpolicy` values, blurs the currently focused page field so the
+  restored values are picked up on the next tap, and the original panel never
+  suppresses the system keyboard. The WebView also stops reporting itself as a text editor
+  while the panel is open, and if a WebView/IME combination still shows the
+  system keyboard it is hidden again immediately. It has a fixed four-row layout: a QWERTY letter layer
   and an Fn layer with digits, 32 standard half-width symbols, Tab/Esc/Del,
   four directional keys and right-side Ctrl/Shift/Alt modifiers. Its bottom row
   contains Ctrl, Alt, Cmd, Space, Fn, Menu and Enter; the 123 key is removed and
@@ -144,6 +150,10 @@ removed. It has no Netcatty runtime dependency.
   disabled, the handle is hidden and the panel cannot be opened. Both switches
   can be turned on or off separately or together, and changes are saved
   immediately and persist across restarts.
+- While the full keyboard is open, editable web fields suppress the system
+  keyboard with `inputmode="none"` so it does not flash up on tap. Closing the
+  full keyboard restores the fields, blurs the active input, and adds a native
+  fallback that shows the system IME when an editable field is tapped again.
 - Adds `MagicBoxShell/1.0` to the WebView user agent so a web app can detect the
   shell if it needs to.
 - Each saved server has a **信任自签名证书** (trust self-signed certificates)

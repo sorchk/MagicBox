@@ -10,6 +10,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
@@ -134,6 +135,7 @@ public class MainActivity extends Activity {
     private static final int FINGERPRINT_UNAVAILABLE = 2;
     private static final String AUTOFILL_BRIDGE_NAME = "MagicBoxAutofill";
     private static final String DOWNLOAD_BRIDGE_NAME = "MagicBoxDownload";
+    private static final String IME_BRIDGE_NAME = "MagicBoxIme";
 
     private interface FingerprintAuthCallback {
         void onSucceeded();
@@ -216,6 +218,7 @@ public class MainActivity extends Activity {
     private boolean fullKeyPanelImeSuppressed;
     private ViewTreeObserver.OnGlobalLayoutListener fullKeyPanelImeWatcher;
     private String autofillGuardScript;
+    private String imeSuppressScript;
     private String pageZoomAdaptScript;
     private String pageDesktopViewportScript;
     private String pageSizeReportScript;
@@ -403,17 +406,78 @@ public class MainActivity extends Activity {
     private void setFullKeyPanelImeSuppressed(boolean suppressed) {
         fullKeyPanelImeSuppressed = suppressed;
         Window window = getWindow();
-        if (window == null) {
+        if (window != null) {
+            if (suppressed) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+                hideSystemImeForFullKeyPanel(window);
+                installFullKeyPanelImeWatcher(window);
+            } else {
+                removeFullKeyPanelImeWatcher();
+                window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            }
+        }
+        applyWebViewImeSuppression(suppressed);
+        if (!suppressed) {
+            resetWebViewImeFocus();
+        }
+    }
+
+    /**
+     * 清除 FLAG_ALT_FOCUSABLE_IM 后，Android 输入法服务可能仍缓存旧的焦点状态。
+     * 重新走一次 WebView 的视图焦点变化，让 InputMethodManager 重新把 WebView
+     * 设为可服务视图，后续点击输入框时才能重新弹出系统输入法。
+     */
+    private void resetWebViewImeFocus() {
+        WebView target = activeWebView;
+        if (target == null || !target.isAttachedToWindow()) {
             return;
         }
-        if (suppressed) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-            hideSystemImeForFullKeyPanel(window);
-            installFullKeyPanelImeWatcher(window);
-        } else {
-            removeFullKeyPanelImeWatcher();
-            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        target.clearFocus();
+        target.requestFocus();
+    }
+
+    /**
+     * 全键盘打开时让网页里的可编辑元素使用 inputmode="none"，从源头阻止
+     * WebView 向系统输入法发起软键盘请求；关闭时恢复网页原来的 inputmode。
+     */
+    private void applyWebViewImeSuppression(boolean suppressed) {
+        for (ServerPage page : profileWebViews.values()) {
+            if (page == null || page.webView == null) {
+                continue;
+            }
+            if (suppressed) {
+                injectImeSuppress(page.webView);
+            } else {
+                setWebViewImeSuppressed(page.webView, false);
+            }
         }
+        if (activeWebView != null) {
+            if (suppressed) {
+                injectImeSuppress(activeWebView);
+            } else {
+                setWebViewImeSuppressed(activeWebView, false);
+            }
+        }
+    }
+
+    private void setWebViewImeSuppressed(WebView webView, boolean suppressed) {
+        if (webView == null || TextUtils.isEmpty(getImeSuppressScript())) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "window.__magicBoxSetImeSuppressed"
+                        + " && window.__magicBoxSetImeSuppressed("
+                        + (suppressed ? "true" : "false") + ");",
+                null);
+    }
+
+    private void injectImeSuppress(WebView webView) {
+        String script = getImeSuppressScript();
+        if (script.isEmpty()) {
+            return;
+        }
+        webView.evaluateJavascript(script, null);
+        setWebViewImeSuppressed(webView, fullKeyPanelImeSuppressed);
     }
 
     /**
@@ -990,6 +1054,7 @@ public class MainActivity extends Activity {
 
     private void configureWebView(WebView webView, ServerProfile profile) {
         bindWebProfile(webView, profile);
+        webView.addJavascriptInterface(new ImeBridge(webView), IME_BRIDGE_NAME);
         WebSettings settings = webView.getSettings();
         // The injected script tells us which kind of field has focus. The
         // custom WebView only exposes its autofill structure for password
@@ -1009,6 +1074,16 @@ public class MainActivity extends Activity {
                 } catch (RuntimeException error) {
                     // The onPageFinished fallback below still applies the policy.
                 }
+            }
+        }
+        String imeSuppressScript = getImeSuppressScript();
+        if (!imeSuppressScript.isEmpty()
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                        webView, imeSuppressScript, Collections.singleton("*"));
+            } catch (RuntimeException error) {
+                // onPageCommitVisible and onPageFinished still inject the script.
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1123,6 +1198,7 @@ public class MainActivity extends Activity {
             public void onPageCommitVisible(WebView view, String url) {
                 super.onPageCommitVisible(view, url);
                 injectAutofillGuard(view);
+                injectImeSuppress(view);
                 injectDownloadHook(view);
             }
 
@@ -1131,6 +1207,7 @@ public class MainActivity extends Activity {
                 super.onPageFinished(view, url);
                 clearPendingHttpAuthState(profile.id);
                 injectAutofillGuard(view);
+                injectImeSuppress(view);
                 injectDownloadHook(view);
                 if (!pageScriptRegisteredFinal) {
                     for (String script : pageScriptsFinal) {
@@ -1290,6 +1367,13 @@ public class MainActivity extends Activity {
             }
         }
         return autofillGuardScript;
+    }
+
+    private String getImeSuppressScript() {
+        if (imeSuppressScript == null) {
+            imeSuppressScript = readAsset("web_ime_suppress.js");
+        }
+        return imeSuppressScript;
     }
 
     private String readAsset(String name) {
@@ -1731,6 +1815,37 @@ public class MainActivity extends Activity {
                     }
                 } catch (RuntimeException error) {
                     Log.w("MagicBoxAutofill", "requestAutofill failed", error);
+                }
+            });
+        }
+    }
+
+    private final class ImeBridge {
+        private final WebView target;
+
+        ImeBridge(WebView target) {
+            this.target = target;
+        }
+
+        /**
+         * 全键盘关闭后，网页再次点击输入框时可由 JS 调用此兜底方法，
+         * 防止 WebView 缓存过期的输入状态而不再主动请求系统输入法。
+         */
+        @JavascriptInterface
+        public void showSystemIme() {
+            target.post(() -> {
+                if (fullKeyPanelImeSuppressed
+                        || isFinishing()
+                        || isDestroyed()
+                        || !target.isAttachedToWindow()) {
+                    return;
+                }
+                target.clearFocus();
+                target.requestFocus();
+                InputMethodManager manager =
+                        (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (manager != null) {
+                    manager.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT);
                 }
             });
         }
@@ -3656,8 +3771,10 @@ public class MainActivity extends Activity {
             lockPasswordInput.setOnFocusChangeListener((view, hasFocus) -> {
                 if (hasFocus) {
                     cancelFingerprintAuth(true);
+                    showLockPasswordKeyboard();
                 }
             });
+            lockPasswordInput.setOnClickListener(view -> showLockPasswordKeyboard());
             lockPasswordInput.setOnEditorActionListener((view, actionId, event) -> {
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     attemptPasswordUnlock();
@@ -3698,6 +3815,9 @@ public class MainActivity extends Activity {
         }
         configureLockOverlay();
         appLockOverlay.setVisibility(appLocked ? View.VISIBLE : View.GONE);
+        if (appLocked) {
+            appLockOverlay.post(this::focusAppLockOverlayWithoutPassword);
+        }
     }
 
     private void configureLockOverlay() {
@@ -3730,27 +3850,78 @@ public class MainActivity extends Activity {
         if (fullKeyPanelController != null) {
             fullKeyPanelController.onModalUiShown();
         }
+        ensureSystemImeAvailableForLock();
         cancelFingerprintAuth(false);
         clearLockOverlay();
         configureLockOverlay();
         if (appLockOverlay != null) {
             appLockOverlay.setVisibility(View.VISIBLE);
         }
-        hideKeyboard();
+        focusAppLockOverlayWithoutPassword();
         if (appLockOverlay != null) {
-            appLockOverlay.requestFocus();
             appLockOverlay.post(() -> {
-                if (!appLocked || appLockOverlay == null) {
+                if (!appLocked) {
                     return;
                 }
-                if (lockPasswordInput != null && lockPasswordInput.hasFocus()) {
-                    hideKeyboard();
-                    cancelFingerprintAuth(false);
-                }
-                appLockOverlay.requestFocus();
+                focusAppLockOverlayWithoutPassword();
                 startLockFingerprintIfNeeded();
             });
         }
+    }
+
+    /**
+     * 应用锁必须使用系统输入法。全键盘打开时会屏蔽系统输入法，
+     * 锁屏出现前要确保屏蔽标记已清除，否则点击密码框无法弹出系统键盘。
+     */
+    private void ensureSystemImeAvailableForLock() {
+        Window window = getWindow();
+        boolean windowSuppressed = window != null
+                && (window.getAttributes().flags
+                        & WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) != 0;
+        if (fullKeyPanelImeSuppressed || windowSuppressed) {
+            setFullKeyPanelImeSuppressed(false);
+        }
+    }
+
+    /**
+     * 锁屏显示或重新布局后让遮罩层持有焦点，保证密码框默认不聚焦、不弹出输入法。
+     */
+    private void focusAppLockOverlayWithoutPassword() {
+        if (!appLocked) {
+            return;
+        }
+        hideKeyboard();
+        if (lockPasswordInput != null) {
+            lockPasswordInput.clearFocus();
+        }
+        if (appLockOverlay != null) {
+            appLockOverlay.requestFocus();
+        }
+    }
+
+    /**
+     * 点击密码框后显式弹出系统输入法。输入框保持 textPassword 类型：
+     * 系统提供安全键盘时会自动切换为安全键盘；没有时由系统输入法提供字符数字密码键盘。
+     */
+    private void showLockPasswordKeyboard() {
+        if (!appLocked || lockPasswordInput == null) {
+            return;
+        }
+        ensureSystemImeAvailableForLock();
+        lockPasswordInput.requestFocus();
+        lockPasswordInput.post(() -> {
+            if (!appLocked
+                    || lockPasswordInput == null
+                    || !lockPasswordInput.hasFocus()) {
+                return;
+            }
+            InputMethodManager inputMethodManager =
+                    (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (inputMethodManager != null) {
+                inputMethodManager.showSoftInput(
+                        lockPasswordInput, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
     }
 
     private void unlockApp() {
@@ -3815,10 +3986,10 @@ public class MainActivity extends Activity {
             return;
         }
         lockPasswordInput.setText("");
-        lockPasswordInput.requestFocus();
         if (lockPasswordError != null) {
             lockPasswordError.setVisibility(View.VISIBLE);
         }
+        showLockPasswordKeyboard();
     }
 
     private void attemptPatternUnlock(String pattern) {
@@ -4061,6 +4232,7 @@ public class MainActivity extends Activity {
         Button keyboardSettingsButton = dialog.findViewById(R.id.keyboardSettingsButton);
         Button backupRestoreButton = dialog.findViewById(R.id.backupRestoreButton);
         Button closeButton = dialog.findViewById(R.id.closeSettingsButton);
+        TextView versionText = dialog.findViewById(R.id.versionText);
         final boolean[] syncing = {false};
         final boolean[] keyboardSyncing = {false};
 
@@ -4204,7 +4376,26 @@ public class MainActivity extends Activity {
         keyboardSettingsButton.setOnClickListener(view -> showKeyboardSettingsDialog());
         backupRestoreButton.setOnClickListener(view -> showBackupRestoreDialog());
         closeButton.setOnClickListener(view -> dialog.dismiss());
+        String versionLabel = appVersionLabel();
+        if (versionLabel.isEmpty()) {
+            versionText.setVisibility(View.GONE);
+        } else {
+            versionText.setVisibility(View.VISIBLE);
+            versionText.setText(versionLabel);
+        }
         dialog.show();
+    }
+
+    private String appVersionLabel() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long versionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode()
+                    : info.versionCode;
+            return getString(R.string.settings_version_format, info.versionName, versionCode);
+        } catch (PackageManager.NameNotFoundException error) {
+            return "";
+        }
     }
 
     private void showBackupRestoreDialog() {

@@ -122,6 +122,7 @@
     <string name="settings_button_description">设置</string>
     <string name="settings_title">系统设置</string>
     <string name="settings_subtitle">应用锁、键盘开关与安全选项</string>
+    <string name="settings_version_format">MagicBox v%1$s (%2$d)</string>
     <string name="app_lock_timeout_note">离开应用超过设定时间后会重新锁定；短暂切换不会立即锁定。</string>
     <string name="app_lock_background_grace_title">后台锁定宽限</string>
     <string name="app_lock_background_grace_helper">离开应用超过该时间后重新锁定，默认 1 分钟。</string>
